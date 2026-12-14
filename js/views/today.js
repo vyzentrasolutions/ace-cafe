@@ -1,4 +1,4 @@
-/** One day's sales, payment split and best sellers. */
+/** One day's sales, with the fortnight behind it, and how the money was paid. */
 Views.today = {
   title: 'Today',
   refreshOn: ['Bills', 'BillItems', 'BillPayments', 'Expenses'],
@@ -23,31 +23,45 @@ Views.today = {
     });
     const top = [...rank.values()].sort((a, b) => b.qty - a.qty || b.amount - a.amount).slice(0, 8);
     const avg = fig.count ? U.inr(fig.sales / fig.count) : '—';
-    const card = (label, value, sub) => `
-      <div class="col-6 col-md-4 col-xl-2"><div class="card h-100"><div class="card-body py-3">
-        <div class="text-muted small">${label}</div><div class="fs-5 fw-bold">${value}</div>
-        ${sub ? `<div class="text-muted small">${sub}</div>` : ''}
-      </div></div></div>`;
+    const fortnight = [];
+    for (let i = 13; i >= 0; i -= 1) {
+      const day = Charts.shift(date, -i);
+      fortnight.push({ label: Charts.shortDate(day), value: Cafe.dayFigures(day).sales });
+    }
+    const pays = Charts.PAY.map(p => ({ label: p.label, value: fig[p.key], color: p.color }));
     el.innerHTML = `
       <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
         <input type="date" class="form-control" style="max-width:12rem" id="today-date" value="${U.esc(date)}">
         <a class="btn btn-outline-primary btn-sm" href="#/bills">${open.length} open bill${open.length === 1 ? '' : 's'}</a>
       </div>
       <div class="row g-3 mb-3">
-        ${card('Sales', U.inr(fig.sales), fig.count + ' paid')}
-        ${card('Average', avg, '')}
-        ${card('Cash', U.inr(fig.cash), '')}
-        ${card('UPI', U.inr(fig.upi), '')}
-        ${card('Card', U.inr(fig.card), '')}
-        ${card('After expenses', U.inr(fig.sales - fig.expenses), U.inr(fig.expenses) + ' out')}
+        <div class="col-lg-7">
+          <div class="card h-100">
+            <div class="card-body">
+              <div class="text-muted small">Sales · ${U.esc(U.fmtDate(date))}</div>
+              <div class="viz-hero">${U.inr(fig.sales)}</div>
+              <div class="viz-sub">${fig.count} paid · average ${avg}${fig.expenses ? ' · expenses ' + U.inr(fig.expenses) : ''}</div>
+              <div class="viz-caption">Last 14 days</div>
+              ${Charts.area(fortnight, { id: 'sales', accent: 13, aria: 'Sales for the last 14 days' })}
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-5">
+          <div class="card h-100">
+            <h6 class="card-header">How it was paid</h6>
+            <div class="card-body d-flex align-items-center">
+              ${Charts.donut(pays, U.inr(fig.sales), 'Sales')}
+            </div>
+          </div>
+        </div>
       </div>
       <div class="row g-3">
         <div class="col-lg-5">
           <div class="card h-100">
             <h6 class="card-header">Best sellers</h6>
-            <div class="list-group list-group-flush">
-              ${top.map(t => `<div class="list-group-item d-flex justify-content-between"><span>${U.esc(t.name)} <span class="text-muted">× ${Cafe.qtyLabel(t.qty)}</span></span><span class="fw-semibold">${U.inr(t.amount)}</span></div>`).join('')
-                || '<div class="list-group-item text-muted">No paid bills on this date.</div>'}
+            <div class="card-body">
+              ${top.length ? Charts.ranks(top.map(t => ({ name: t.name, qty: t.qty, amount: t.amount, qtyLabel: Cafe.qtyLabel(t.qty) })))
+                : '<div class="text-muted">No paid bills on this date.</div>'}
             </div>
           </div>
         </div>

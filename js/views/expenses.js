@@ -14,17 +14,59 @@ Views.expenses = {
     const rows = all.filter(e => !this.month || String(e.date).startsWith(this.month))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
     const total = U.round2(rows.reduce((s, e) => s + (Number(e.amount) || 0), 0));
+    const byCat = new Map();
+    rows.forEach(e => {
+      const name = e.category || 'Miscellaneous';
+      byCat.set(name, (byCat.get(name) || 0) + (Number(e.amount) || 0));
+    });
+    const known = Cafe.EXPENSE_CATEGORIES.filter(name => byCat.has(name));
+    const extra = [...byCat.keys()].filter(name => !Cafe.EXPENSE_CATEGORIES.includes(name));
+    const slices = [...known, ...extra].map(name => ({
+      label: name,
+      value: U.round2(byCat.get(name)),
+      color: Charts.CAT_COLOR[name] || '#6E5220'
+    }));
+    const days = Charts.monthDays(this.month);
+    const byDay = new Map();
+    rows.forEach(e => {
+      const d = String(e.date || '').slice(0, 10);
+      byDay.set(d, (byDay.get(d) || 0) + (Number(e.amount) || 0));
+    });
+    const series = days.map(d => ({ label: String(Number(d.slice(8))), value: U.round2(byDay.get(d) || 0) }));
+    let peakDay = '';
+    let peakAmt = 0;
+    days.forEach(d => {
+      const v = byDay.get(d) || 0;
+      if (v > peakAmt) { peakAmt = v; peakDay = d; }
+    });
+    const monthName = this.month ? U.fmtDate(this.month + '-01').replace(/^\d+\s/, '') : '';
     el.innerHTML = `
       <div class="d-flex flex-wrap gap-2 justify-content-between align-items-end mb-3">
         <div>
           <label class="form-label small mb-1" for="exp-month">Month</label>
           <input type="month" class="form-control" id="exp-month" value="${U.esc(this.month)}">
         </div>
-        <div class="text-end">
-          <div class="text-muted small">Shown</div>
-          <div class="fs-4 fw-bold">${U.inr(total)}</div>
-        </div>
         <a class="btn btn-primary" href="#/expenses/new"><i class="bx bx-plus me-1"></i>Add expense</a>
+      </div>
+      <div class="row g-3 mb-3">
+        <div class="col-lg-6">
+          <div class="card h-100">
+            <div class="card-body">
+              <div class="text-muted small">Spent${monthName ? ' · ' + U.esc(monthName) : ''}</div>
+              <div class="viz-hero">${U.inr(total)}</div>
+              ${slices.length ? Charts.donut(slices, U.inr(total), 'Spent') : '<div class="text-muted mt-3">Nothing in this month.</div>'}
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-6">
+          <div class="card h-100">
+            <h6 class="card-header">Across the month</h6>
+            <div class="card-body">
+              ${days.length ? Charts.area(series, { id: 'spend', compact: true, accent: null, aria: 'Daily spending this month' }) : ''}
+              <div class="viz-sub mb-0">${peakDay ? 'Most on ' + U.esc(U.fmtDate(peakDay)) + ' · ' + U.inr(peakAmt) : 'Nothing spent on any day.'}</div>
+            </div>
+          </div>
+        </div>
       </div>
       ${rows.length ? `<div class="card"><div class="list-group list-group-flush">${rows.map(e => `
         <a class="list-group-item list-group-item-action d-flex justify-content-between gap-3" href="#/expenses/${encodeURIComponent(e.id)}">

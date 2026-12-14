@@ -145,6 +145,7 @@ const App = (() => {
     }
     showApp();
     await Store.load();
+    await Cafe.closeCoveredBills();
     const local = localStorage.getItem('ace_local') === '1';
     const empty = Store.TABLES.every(t => !Store.list(t).length);
     if (!local && empty) {

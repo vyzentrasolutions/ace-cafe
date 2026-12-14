@@ -120,6 +120,7 @@ const UI = (() => {
   }
 
   function onDataChange(tables) {
+    if (tables.has('Bills') || tables.has('BillPayments')) Cafe.closeCoveredBills();
     updateBadges();
     renderSyncStatus(Sync.status());
     if (!current) return;

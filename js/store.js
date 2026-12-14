@@ -14,6 +14,8 @@ const Store = (() => {
   const listeners = new Set();
   let emitQueued = false;
   const changedTables = new Set();
+  /** How many times a Paid repair was queued after the sheet sent the bill back as Open. */
+  const paidRepairs = new Map();
 
   const isDeleted = r => r.is_deleted === true || r.is_deleted === 'TRUE';
 
@@ -84,9 +86,13 @@ const Store = (() => {
     const merged = new Set();
     const fresh = [];
     prepared.forEach(p => {
+      // Paying must stay its own op, after the payment. Folding it into the
+      // earlier "create bill" would tell the sheet the bill is paid before
+      // the payment exists, and the sheet would leave it Open.
+      const terminal = p.t === 'Bills' && (p.clean.status === 'Paid' || p.clean.status === 'Void');
       const waiting = fresh.find(op => op.t === p.t && op.id === p.id)
         || outbox.find(op => op.t === p.t && op.id === p.id && !op.inflight);
-      if (waiting) {
+      if (waiting && (!terminal || waiting.data.status === p.clean.status)) {
         Object.assign(waiting.data, p.clean);
         if (waiting.seq != null) merged.add(waiting);
       } else {
@@ -126,23 +132,54 @@ const Store = (() => {
     await DB.outboxDeleteMany([...done]);
   }
 
+  /** Payments already on this device cover the bill total. */
+  function billSettled(id, total) {
+    if (!(total > 0)) return false;
+    let paid = 0;
+    data.BillPayments.forEach(p => {
+      if (p.bill_id !== id || isDeleted(p) || p.status === 'Void') return;
+      paid += Number(p.amount) || 0;
+    });
+    return paid + 0.001 >= total;
+  }
+
+  function hasPaidOp(id) {
+    return outbox.some(op => op.t === 'Bills' && op.id === id && op.data && op.data.status === 'Paid');
+  }
+
   /**
    * Applies authoritative rows from the server ({ Table: [rows] }) in one
    * write, keeping any still-unsent local edits on top.
    */
   async function applyServerTables(tables) {
     const writes = [];
+    const repair = [];
+    const incomingPaid = new Set();
+    (tables && tables.Bills || []).forEach(srv => { if (srv.status === 'Paid') incomingPaid.add(srv.id); });
     Object.entries(tables || {}).forEach(([t, rows]) => {
       if (!data[t] || !rows || !rows.length) return;
       rows.forEach(srv => {
+        const local = data[t].get(srv.id);
         const patch = pendingPatch(t, srv.id);
-        const row = { ...srv, ...(patch || {}), _srv: srv.updated_at, _pending: !!patch };
+        let row = { ...srv, ...(patch || {}), _srv: srv.updated_at, _pending: !!patch };
+        if (t === 'Bills' && row.status === 'Paid') paidRepairs.delete(srv.id);
+        const total = Math.max(Number(row.total) || 0, Number(local && local.total) || 0);
+        // A slow save can echo the earlier Open row after the till has taken
+        // the money. Keep it paid here, or the next ticket leaves it stuck Open.
+        if (t === 'Bills' && row.status !== 'Paid' && row.status !== 'Void' && billSettled(srv.id, total)) {
+          row = { ...row, status: 'Paid', total, closed_at: row.closed_at || new Date().toISOString(), _pending: true };
+          if (!incomingPaid.has(srv.id) && !hasPaidOp(srv.id) && (paidRepairs.get(srv.id) || 0) < 1) repair.push(row);
+        }
         data[t].set(srv.id, row);
         writes.push([t, row]);
       });
       emit(t);
     });
     await DB.putRows(writes);
+    if (repair.length) {
+      repair.forEach(row => paidRepairs.set(row.id, (paidRepairs.get(row.id) || 0) + 1));
+      await saveMany(repair.map(row => ['Bills', { id: row.id, status: 'Paid', closed_at: row.closed_at }]));
+    }
   }
 
   async function discard(t, id) {

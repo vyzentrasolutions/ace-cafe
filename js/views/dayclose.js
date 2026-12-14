@@ -22,14 +22,10 @@ Views.dayclose = {
             <div class="card-body">
               <label class="form-label" for="dc-date">Date</label>
               <input type="date" class="form-control mb-3" id="dc-date" value="${U.esc(date)}">
-              <dl class="row mb-0">
-                <dt class="col-7 text-muted fw-normal">Paid bills</dt><dd class="col-5 text-end">${live.count}</dd>
-                <dt class="col-7 text-muted fw-normal">Sales</dt><dd class="col-5 text-end">${U.inr(live.sales)}</dd>
-                <dt class="col-7 text-muted fw-normal">Cash sales</dt><dd class="col-5 text-end">${U.inr(live.cash)}</dd>
-                <dt class="col-7 text-muted fw-normal">UPI</dt><dd class="col-5 text-end">${U.inr(live.upi)}</dd>
-                <dt class="col-7 text-muted fw-normal">Card</dt><dd class="col-5 text-end">${U.inr(live.card)}</dd>
-                <dt class="col-7 text-muted fw-normal">Expenses</dt><dd class="col-5 text-end">${U.inr(live.expenses)}</dd>
-              </dl>
+              <div class="text-muted small">${live.count} paid bill${live.count === 1 ? '' : 's'}</div>
+              <div class="viz-hero">${U.inr(live.sales)}</div>
+              ${Charts.donut(Charts.PAY.map(p => ({ label: p.label, value: live[p.key], color: p.color })), U.inr(live.sales), 'Sales')}
+              <div class="d-flex justify-content-between mt-3"><span class="text-muted">Expenses</span><strong>${U.inr(live.expenses)}</strong></div>
             </div>
           </div>
         </div>
@@ -56,12 +52,14 @@ Views.dayclose = {
     const math = () => {
       const open = U.round2(el.querySelector('#dc-open').value);
       const count = U.round2(el.querySelector('#dc-count').value);
-      const expected = U.round2(open + live.cash - live.expenses);
-      const diff = U.round2(count - expected);
-      el.querySelector('#dc-math').innerHTML = `
-        <div class="d-flex justify-content-between"><span>Expected cash</span><strong>${U.inr(expected)}</strong></div>
-        <div class="d-flex justify-content-between"><span>Difference</span><strong class="${diff < 0 ? 'text-danger' : ''}">${U.inr(diff)}</strong></div>
-        <p class="text-muted small mb-0 mt-2">Opening cash + cash sales − expenses.</p>`;
+      const countRaw = el.querySelector('#dc-count').value.trim();
+      el.querySelector('#dc-math').innerHTML = Charts.drawer({
+        opening: open,
+        cash: live.cash,
+        expenses: live.expenses,
+        counted: count,
+        hasCount: countRaw !== '' && !Number.isNaN(Number(countRaw))
+      });
     };
     math();
     el.querySelector('#dc-open').addEventListener('input', math);

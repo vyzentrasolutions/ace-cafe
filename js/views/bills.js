@@ -108,13 +108,18 @@ Views.bills = {
             </div>
           </div>
           <div class="d-grid gap-2">
-            ${bill.status === 'Open' ? `<a class="btn btn-primary" href="#/pos" id="bill-resume">Resume on the till</a>` : ''}
+            ${bill.status === 'Open' && Cafe.isCovered(bill)
+              ? `<button type="button" class="btn btn-primary" id="bill-close">Close as paid</button>`
+              : bill.status === 'Open' ? `<a class="btn btn-primary" href="#/pos" id="bill-resume">Resume on the till</a>` : ''}
             <button type="button" class="btn btn-outline-primary" id="bill-print"><i class="bx bx-printer me-1"></i>Print</button>
             ${bill.status !== 'Void' ? `<button type="button" class="btn btn-outline-danger" id="bill-void">Void bill</button>` : ''}
           </div>
         </div>
       </div>`;
     el.querySelector('#bill-resume')?.addEventListener('click', () => { try { Cafe.resume(bill.id); } catch (err) { UI.toast(err.message, 'danger'); } });
+    el.querySelector('#bill-close')?.addEventListener('click', () => {
+      Cafe.closeCoveredBills().then(() => UI.toast('Bill closed as paid')).catch(err => UI.toast(err.message, 'danger'));
+    });
     el.querySelector('#bill-print').addEventListener('click', () => {
       if (!Cafe.printBill(Store.get('Bills', bill.id))) UI.toast('Turn on a receipt in Settings', 'warning');
     });

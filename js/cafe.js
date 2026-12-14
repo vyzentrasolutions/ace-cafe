@@ -133,9 +133,39 @@ const Cafe = (() => {
     return bill;
   }
 
+  function isCovered(bill) {
+    if (!bill || bill.is_deleted || bill.status === 'Void' || bill.status === 'Paid') return false;
+    const total = Number(bill.total) || 0;
+    return total > 0 && paidSum(bill.id) + 0.001 >= total;
+  }
+
+  let closing = false;
+
+  /** Open bills the till has already been paid for are closed, without waiting on the sheet. */
+  async function closeCoveredBills() {
+    if (closing) return;
+    const ops = Store.list('Bills')
+      .filter(isCovered)
+      .map(bill => ['Bills', { id: bill.id, status: 'Paid', closed_at: bill.closed_at || U.nowIso() }]);
+    if (!ops.length) return;
+    closing = true;
+    try {
+      ops.forEach(([, patch]) => {
+        if (sessionStorage.getItem('ace_bill') === patch.id) sessionStorage.removeItem('ace_bill');
+      });
+      await Store.saveMany(ops);
+    } finally {
+      closing = false;
+    }
+  }
+
   function resume(id) {
     const bill = Store.get('Bills', id);
     if (!bill || bill.is_deleted || bill.status !== 'Open') throw new Error('That bill is not open');
+    if (isCovered(bill)) {
+      closeCoveredBills();
+      return;
+    }
     sessionStorage.setItem('ace_bill', id);
   }
 
@@ -150,6 +180,10 @@ const Cafe = (() => {
     if (!isOn(item.available)) throw new Error(item.name + ' is marked unavailable');
     const rate = U.round2(item.price);
     let bill = current();
+    if (bill && isCovered(bill)) {
+      await closeCoveredBills();
+      bill = current();
+    }
     if (!bill) {
       const id = U.uuid();
       const t = priceOf([{ qty: 1, rate }], 0);
@@ -487,7 +521,7 @@ const Cafe = (() => {
     SERVICES, PAY_MODES, EXPENSE_CATEGORIES,
     isOn, taxPercent, deviceCode, setDeviceCode, nextBillNo,
     categories, menuItems, itemsFor, paymentsFor, paidSum, priceOf, due,
-    current, resume, addItem, setQty, setNote, updateBill, discard,
+    current, resume, addItem, setQty, setNote, updateBill, discard, isCovered, closeCoveredBills,
     takePayment, voidPayment, voidBill, dayBills, dayFigures, ensureSetup,
     qtyLabel, receiptPrefs, printBill
   };

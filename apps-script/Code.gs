@@ -555,6 +555,11 @@ function applyOp_(op, ctx, user) {
   const now = nowIso_();
   const data = sanitize_(table, op.data || {});
 
+  // A retried create that now says Paid must not be ignored, or the bill stays Open.
+  if (op.type === 'create' && idx != null && table === 'Bills' && data.status === 'Paid' && t.rows[idx].status === 'Open') {
+    op.type = 'update';
+  }
+
   if (op.type === 'create') {
     // A retried create (lost response) must not duplicate the row or burn a number.
     if (idx != null) return { opId: op.opId, ok: true, row: publicRow_(table, t.rows[idx]) };
