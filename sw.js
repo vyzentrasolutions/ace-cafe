@@ -5,7 +5,7 @@
  * Bump VERSION on every release (together with ?v= in index.html); the old
  * cache is then dropped and open tabs are told a new version is ready.
  */
-const VERSION = '14';
+const VERSION = '15';
 const CACHE = 'ace-app-v' + VERSION;
 const CDN_HOSTS = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
@@ -29,25 +29,23 @@ async function notify() {
   clients.forEach(c => c.postMessage({ type: 'app-updated' }));
 }
 
-/** The page itself: answer from cache at once, refresh the cache in the background. */
+/** The page itself: use the network when it answers, so a new till is not stuck behind the saved copy. */
 async function page(event) {
   const cache = await caches.open(CACHE);
   const key = self.registration.scope;
-  const cached = await cache.match(key);
-  const network = fetch(event.request).then(async res => {
+  try {
+    const res = await fetch(event.request);
     if (res.ok) {
+      const cached = await cache.match(key);
       const before = cached ? await cached.clone().text() : null;
       const after = await res.clone().text();
       await cache.put(key, res.clone());
       if (before !== null && before !== after) notify();
+      return res;
     }
-    return res;
-  }).catch(() => null);
-  if (cached) {
-    event.waitUntil(network);
-    return cached;
-  }
-  return (await network) || new Response('Offline — open the app again when connected.', { status: 503 });
+  } catch (err) { /* offline: serve the saved page */ }
+  const cached = await cache.match(key);
+  return cached || new Response('Offline — open the app again when connected.', { status: 503 });
 }
 
 /** Versioned files and CDN libraries never change at the same URL: cache first. */

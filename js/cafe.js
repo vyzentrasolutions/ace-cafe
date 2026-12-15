@@ -578,10 +578,11 @@ const Cafe = (() => {
     const s = Store.settings();
     const lines = itemsFor(bill.id);
     const pays = paymentsFor(bill.id, { includeVoid: true }).filter(p => p.status !== 'Void');
-    if (/Android/i.test(navigator.userAgent)) {
+    if (handsToThermer()) {
       const parts = [];
       if (prefs.customer) parts.push(customerTags(bill, s, lines, pays).join('\n'));
       if (prefs.counter) parts.push(counterTags(bill, lines).join('\n'));
+      if (window.UI) UI.toast('Choose Thermer to print');
       handToThermer(parts.join('\n' + blankTags(3) + '\n') + '\n' + blankTags(4));
       return true;
     }
@@ -687,10 +688,34 @@ const Cafe = (() => {
     return out;
   }
 
-  /** Opens the Thermer app (package mate.bluetoothprint) with the receipt text. */
-  function handToThermer(markup) {
-    window.location.href = 'intent:#Intent;action=android.intent.action.SEND;type=text/plain;package=mate.bluetoothprint;S.android.intent.extra.TEXT='
-      + encodeURIComponent(markup) + ';end';
+  /** Phones, including Chrome with “Desktop site” on, which hides the word Android. */
+  function handsToThermer() {
+    if (/Android/i.test(navigator.userAgent || '')) return true;
+    const shortSide = Math.min(screen.width, screen.height);
+    return navigator.maxTouchPoints > 1 && window.matchMedia('(pointer: coarse)').matches && shortSide < 900;
+  }
+
+  /**
+   * The share sheet lists Thermer. A direct intent is the fallback when the
+   * sheet is unavailable. Either way the tagged text is what Thermer prints.
+   */
+  async function handToThermer(markup) {
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'Ace Café bill', text: markup });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    const extra = encodeURIComponent(markup);
+    const href = 'intent://send/#Intent;action=android.intent.action.SEND;type=text/plain;package=mate.bluetoothprint;S.android.intent.extra.TEXT='
+      + extra + ';end';
+    const link = document.createElement('a');
+    link.href = href;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
   }
 
   return {

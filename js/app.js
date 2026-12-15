@@ -94,7 +94,7 @@ const App = (() => {
       told = true;
       UI.toast('A new version of the app is ready.', 'info', { label: 'Reload', onClick: () => location.reload() });
     });
-    navigator.serviceWorker.register('sw.js').catch(err => console.warn('Service worker not registered', err));
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(err => console.warn('Service worker not registered', err));
   }
 
   let installPrompt = null;
