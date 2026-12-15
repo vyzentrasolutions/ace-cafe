@@ -69,6 +69,7 @@ Views.settings = {
     el.querySelectorAll('[data-print-flag]').forEach(input => {
       input.addEventListener('change', () => this.saveReceipt(input));
     });
+    el.querySelector('#printer-app')?.addEventListener('change', e => this.savePrinter(e.target));
     el.querySelector('#device-form').addEventListener('submit', e => {
       e.preventDefault();
       try {
@@ -182,11 +183,27 @@ Views.settings = {
       <form class="card mt-4" id="print-form">
         <h5 class="card-header">Receipts</h5>
         <div class="card-body pb-0">
-          <p class="text-muted small">On the phone, Print bill opens the share list. Choose Thermer. On a computer, the browser print window is used. With both on, the customer bill is first and the counter slip follows.</p>
+          <p class="text-muted small">On the phone, Print bill opens the app chosen here. On a computer, the browser print window is used. With both copies on, the customer bill is first and a short counter list follows.</p>
+          <label class="form-label" for="printer-app">Printer app on this phone</label>
+          <select class="form-select mb-1" id="printer-app">
+            ${[['thermer', 'Thermer'], ['rawbt', 'RawBT'], ['ask', 'Ask each time']].map(([value, label]) =>
+              `<option value="${value}" ${Cafe.printerApp() === value ? 'selected' : ''}>${label}</option>`).join('')}
+          </select>
+          <div class="form-text mb-3">Thermer is the app already paired with the counter printer. Print opens it directly.</div>
           ${row('print_customer', prefs.customer, 'Customer bill', 'Café name, items with rates, GST, total and payment.')}
           ${row('print_counter', prefs.counter, 'Counter slip', 'Bill number, table and quantities only. No prices.')}
         </div>
       </form>`;
+  },
+
+  async savePrinter(select) {
+    const value = select.value === 'rawbt' || select.value === 'ask' ? select.value : 'thermer';
+    try {
+      await Store.save('Settings', { id: 'printer_app', key: 'printer_app', value });
+      UI.toast(value === 'ask' ? 'The phone will ask which app to use' : 'Printer app saved');
+    } catch (err) {
+      UI.toast(err.message, 'danger');
+    }
   },
 
   async saveReceipt(input) {

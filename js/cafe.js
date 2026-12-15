@@ -582,8 +582,9 @@ const Cafe = (() => {
       const parts = [];
       if (prefs.customer) parts.push(customerTags(bill, s, lines, pays).join('\n'));
       if (prefs.counter) parts.push(counterTags(bill, lines).join('\n'));
-      if (window.UI) UI.toast('Choose Thermer to print');
-      handToThermer(parts.join('\n' + blankTags(3) + '\n') + '\n' + blankTags(4));
+      const markup = parts.join('\n' + blankTags(1) + '\n') + '\n' + blankTags(2);
+      if (printerApp() === 'ask' && window.UI) UI.toast('Choose the printer app');
+      handToPrinter(markup);
       return true;
     }
     const slips = [];
@@ -646,7 +647,7 @@ const Cafe = (() => {
       out.push(slipTag(clean, bold || 0, align || 0, format || 0));
     };
     const title = slipText(s.company_name || APP_CONFIG.companyName).toUpperCase();
-    add(title, 1, 1, title.length > 14 ? 0 : 2);
+    add(title, 1, 1, 0);
     if (s.address) add(slipText(s.address), 0, 1, 4);
     if (s.phone) add(slipText(s.phone), 0, 1, 4);
     if (s.gstin) add(slipText('GSTIN ' + s.gstin), 0, 1, 4);
@@ -675,7 +676,7 @@ const Cafe = (() => {
       if (!slipText(text)) return;
       out.push(slipTag(text, bold || 0, align || 0, format || 0));
     };
-    add('COUNTER', 1, 1, 2);
+    add('COUNTER', 1, 1, 0);
     add(slipPair('Bill ' + (bill.bill_no || ''), U.fmtDateTime(bill.closed_at || bill.opened_at)));
     const meta = billMeta(bill);
     if (meta) add(slipText(meta));
@@ -695,27 +696,47 @@ const Cafe = (() => {
     return navigator.maxTouchPoints > 1 && window.matchMedia('(pointer: coarse)').matches && shortSide < 900;
   }
 
-  /**
-   * The share sheet lists Thermer. A direct intent is the fallback when the
-   * sheet is unavailable. Either way the tagged text is what Thermer prints.
-   */
-  async function handToThermer(markup) {
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: 'Ace Café bill', text: markup });
-        return;
-      } catch (err) {
-        if (err && err.name === 'AbortError') return;
-      }
-    }
-    const extra = encodeURIComponent(markup);
-    const href = 'intent://send/#Intent;action=android.intent.action.SEND;type=text/plain;package=mate.bluetoothprint;S.android.intent.extra.TEXT='
-      + extra + ';end';
+  /** thermer opens that app directly. rawbt does the same for RawBT. ask shows the share list. */
+  function printerApp() {
+    const v = Store.settings().printer_app;
+    return v === 'rawbt' || v === 'ask' ? v : 'thermer';
+  }
+
+  function plainSlip(markup) {
+    return String(markup).replace(/<[0-9]{3}>/g, '');
+  }
+
+  function clickHref(href) {
     const link = document.createElement('a');
     link.href = href;
     document.body.appendChild(link);
     link.click();
     link.remove();
+  }
+
+  async function handToPrinter(markup) {
+    const app = printerApp();
+    if (app === 'ask') {
+      const text = plainSlip(markup);
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: 'Ace Café bill', text });
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+      clickHref('intent://send/#Intent;action=android.intent.action.SEND;type=text/plain;S.android.intent.extra.TEXT='
+        + encodeURIComponent(text) + ';end');
+      return;
+    }
+    if (app === 'rawbt') {
+      const b64 = btoa(plainSlip(markup));
+      clickHref('intent://base64,' + b64 + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end');
+      return;
+    }
+    clickHref('intent://send/#Intent;action=android.intent.action.SEND;type=text/plain;package=mate.bluetoothprint;S.android.intent.extra.TEXT='
+      + encodeURIComponent(markup) + ';end');
   }
 
   return {
@@ -724,6 +745,6 @@ const Cafe = (() => {
     categories, menuItems, itemsFor, paymentsFor, paidSum, priceOf, due,
     current, resume, addItem, setQty, setNote, updateBill, discard, isCovered, closeCoveredBills, dietMark,
     takePayment, voidPayment, voidBill, dayBills, dayFigures, ensureSetup,
-    qtyLabel, receiptPrefs, printBill
+    qtyLabel, receiptPrefs, printerApp, printBill
   };
 })();
