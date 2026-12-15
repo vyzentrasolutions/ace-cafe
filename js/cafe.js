@@ -735,22 +735,19 @@ const Cafe = (() => {
       clickHref('intent://base64,' + b64 + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end');
       return;
     }
-    // One link only. A second navigation was replacing the Continue box
-    // before it could be tapped, so Thermer opened with no bill.
-    const entries = {};
-    markup.split('\n').forEach(line => {
-      const tag = line.match(/^<([01])([012])([0-4])>(.*)$/);
-      const content = tag ? (tag[4].length ? tag[4] : ' ') : line;
-      if (!content.length) return;
-      entries[Object.keys(entries).length] = {
-        type: 0,
-        content,
-        bold: tag ? Number(tag[1]) : 0,
-        align: tag ? Number(tag[2]) : 0,
-        format: tag ? Number(tag[3]) : 0
-      };
+    // This phone will not start Thermer from a private link: those opened the
+    // Play Store, an empty app, or a Continue box that printed nothing.
+    // The share list is the handoff that delivers the bill. Thermer is in it.
+    const text = plainSlip(markup);
+    if (!navigator.share) {
+      if (window.UI) UI.toast('This phone cannot hand the bill to Thermer', 'danger');
+      return;
+    }
+    if (window.UI) UI.toast('Tap Thermer');
+    navigator.share({ title: 'Ace Café bill', text }).catch(err => {
+      if (err && err.name === 'AbortError') return;
+      if (window.UI) UI.toast(err.message || 'Could not open the share list', 'danger');
     });
-    window.location.href = 'thermer://?data=' + encodeURIComponent(JSON.stringify(entries));
   }
 
   return {
