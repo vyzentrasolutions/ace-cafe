@@ -735,9 +735,94 @@ const Cafe = (() => {
       clickHref('intent://base64,' + b64 + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end');
       return;
     }
-    // This printer takes the bill only through Thermer. A direct radio
-    // connection asks to pair and still does not print, so it is not used.
-    shareSlip(plainSlip(markup));
+    const text = plainSlip(markup);
+    try {
+      if (await printBluetooth(text)) {
+        if (window.UI) UI.toast('Printed');
+        return;
+      }
+    } catch (err) {
+      if (err && err.name === 'NotFoundError') return;
+      if (window.UI) UI.toast(err.message || 'Could not reach the printer', 'danger');
+      return;
+    }
+    shareSlip(text);
+  }
+
+  const BT_SERVICES = [
+    '000018f0-0000-1000-8000-00805f9b34fb',
+    '0000ff00-0000-1000-8000-00805f9b34fb',
+    '0000fee7-0000-1000-8000-00805f9b34fb',
+    '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+    'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+    '6e400001-b5a3-f393-e0a9-e50e24dcca9e'
+  ];
+  let printerLink = null;
+
+  function forgetPrinter() {
+    if (printerLink) {
+      try { printerLink.device.gatt.disconnect(); } catch (err) { /* already closed */ }
+    }
+    printerLink = null;
+    localStorage.removeItem('ace_bt_id');
+  }
+
+  /** The phone asks for the printer once. The link stays open for the next bills. */
+  async function printBluetooth(text) {
+    if (!navigator.bluetooth || !navigator.bluetooth.requestDevice) return false;
+    let device = printerLink && printerLink.device;
+    if (!device) {
+      const saved = localStorage.getItem('ace_bt_id');
+      if (saved && navigator.bluetooth.getDevices) {
+        const known = await navigator.bluetooth.getDevices();
+        device = known.find(d => d.id === saved) || null;
+      }
+    }
+    if (!device) {
+      if (window.UI) UI.toast('Choose the receipt printer');
+      device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BT_SERVICES });
+      localStorage.setItem('ace_bt_id', device.id);
+    }
+    let writer = printerLink && printerLink.device === device && device.gatt.connected ? printerLink.writer : null;
+    if (!writer) {
+      const server = device.gatt.connected ? device.gatt : await device.gatt.connect();
+      for (const uuid of BT_SERVICES) {
+        try {
+          const service = await server.getPrimaryService(uuid);
+          const chars = await service.getCharacteristics();
+          writer = chars.find(c => c.properties.writeWithoutResponse || c.properties.write) || null;
+          if (writer) break;
+        } catch (err) { /* this printer does not offer that service */ }
+      }
+      if (!writer) throw new Error('That device is not the receipt printer');
+      if (!printerLink || printerLink.device !== device) {
+        device.addEventListener('gattserverdisconnected', () => {
+          if (printerLink && printerLink.device === device) printerLink.writer = null;
+        });
+      }
+      printerLink = { device, writer };
+    }
+    const data = escpos(text);
+    const step = writer.properties.writeWithoutResponse ? 180 : 100;
+    for (let i = 0; i < data.length; i += step) {
+      const slice = data.slice(i, i + step);
+      if (writer.properties.writeWithoutResponse) await writer.writeValueWithoutResponse(slice);
+      else await writer.writeValue(slice);
+    }
+    return true;
+  }
+
+  function escpos(text) {
+    const bytes = [0x1b, 0x40, 0x1b, 0x61, 0x00, 0x1b, 0x4d, 0x00];
+    String(text).split('\n').forEach(line => {
+      for (let i = 0; i < line.length; i++) {
+        const code = line.charCodeAt(i);
+        bytes.push(code > 31 && code < 127 ? code : 0x20);
+      }
+      bytes.push(0x0a);
+    });
+    bytes.push(0x1b, 0x64, 0x03);
+    return new Uint8Array(bytes);
   }
 
   function shareSlip(text) {
@@ -745,7 +830,6 @@ const Cafe = (() => {
       if (window.UI) UI.toast('This phone cannot hand the bill to Thermer', 'danger');
       return;
     }
-    if (window.UI) UI.toast('Tap Thermer');
     navigator.share({ title: 'Ace Café bill', text }).catch(err => {
       if (err && err.name === 'AbortError') return;
       if (window.UI) UI.toast(err.message || 'Could not open the share list', 'danger');
@@ -758,6 +842,6 @@ const Cafe = (() => {
     categories, menuItems, itemsFor, paymentsFor, paidSum, priceOf, due,
     current, resume, addItem, setQty, setNote, updateBill, discard, isCovered, closeCoveredBills, dietMark,
     takePayment, voidPayment, voidBill, dayBills, dayFigures, ensureSetup,
-    qtyLabel, receiptPrefs, printerApp, printBill
+    qtyLabel, receiptPrefs, printerApp, forgetPrinter, printBill
   };
 })();
