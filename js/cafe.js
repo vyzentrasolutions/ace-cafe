@@ -735,29 +735,22 @@ const Cafe = (() => {
       clickHref('intent://base64,' + b64 + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end');
       return;
     }
-    // A package-targeted intent that Thermer does not claim makes Chrome open
-    // the Play Store page. The print link carries the receipt and names no package.
-    const entries = markup.split('\n').map(line => {
+    // One link only. A second navigation was replacing the Continue box
+    // before it could be tapped, so Thermer opened with no bill.
+    const entries = {};
+    markup.split('\n').forEach(line => {
       const tag = line.match(/^<([01])([012])([0-4])>(.*)$/);
-      return {
+      const content = tag ? (tag[4].length ? tag[4] : ' ') : line;
+      if (!content.length) return;
+      entries[Object.keys(entries).length] = {
         type: 0,
-        content: tag ? (tag[4].length ? tag[4] : ' ') : line,
+        content,
         bold: tag ? Number(tag[1]) : 0,
         align: tag ? Number(tag[2]) : 0,
         format: tag ? Number(tag[3]) : 0
       };
-    }).filter(entry => entry.content.length);
-    const data = encodeURIComponent(JSON.stringify(entries));
-    window.location.href = 'thermer://?data=' + data;
-    setTimeout(() => {
-      if (document.visibilityState !== 'visible') return;
-      window.location.href = 'my.bluetoothprint.scheme://' + data;
-      setTimeout(() => {
-        if (document.visibilityState !== 'visible' || !navigator.share) return;
-        if (window.UI) UI.toast('Choose Thermer');
-        navigator.share({ title: 'Ace Café bill', text: plainSlip(markup) }).catch(() => {});
-      }, 700);
-    }, 700);
+    });
+    window.location.href = 'thermer://?data=' + encodeURIComponent(JSON.stringify(entries));
   }
 
   return {
