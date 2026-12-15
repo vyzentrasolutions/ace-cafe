@@ -182,7 +182,7 @@ Views.settings = {
       <form class="card mt-4" id="print-form">
         <h5 class="card-header">Receipts</h5>
         <div class="card-body pb-0">
-          <p class="text-muted small">Sent to the counter's receipt printer. With both on, the customer bill prints first and the counter slip follows on the next page.</p>
+          <p class="text-muted small">On the phone, Print bill opens Thermer and Thermer sends it to the Bluetooth printer. On a computer, the browser print window is used. With both on, the customer bill is first and the counter slip follows.</p>
           ${row('print_customer', prefs.customer, 'Customer bill', 'Café name, items with rates, GST, total and payment.')}
           ${row('print_counter', prefs.counter, 'Counter slip', 'Bill number, table and quantities only. No prices.')}
         </div>

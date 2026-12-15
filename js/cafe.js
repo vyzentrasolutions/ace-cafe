@@ -567,8 +567,9 @@ const Cafe = (() => {
 
   /**
    * One job for the receipt printer. Customer bill first, then the counter
-   * slip on the next page so the cutter can separate them. Returns false
-   * when both copies are switched off.
+   * slip. On Android the bill is handed to Thermer, which drives the
+   * Bluetooth printer. Elsewhere the browser print window is used.
+   * Returns false when both copies are switched off.
    */
   function printBill(bill) {
     if (!bill) return false;
@@ -577,6 +578,13 @@ const Cafe = (() => {
     const s = Store.settings();
     const lines = itemsFor(bill.id);
     const pays = paymentsFor(bill.id, { includeVoid: true }).filter(p => p.status !== 'Void');
+    if (/Android/i.test(navigator.userAgent)) {
+      const parts = [];
+      if (prefs.customer) parts.push(customerTags(bill, s, lines, pays).join('\n'));
+      if (prefs.counter) parts.push(counterTags(bill, lines).join('\n'));
+      handToThermer(parts.join('\n' + blankTags(3) + '\n') + '\n' + blankTags(4));
+      return true;
+    }
     const slips = [];
     if (prefs.customer) slips.push(customerSlip(bill, s, lines, pays));
     if (prefs.counter) slips.push(counterSlip(bill, lines));
@@ -600,6 +608,89 @@ const Cafe = (() => {
       frame.contentWindow.print();
     }, 80);
     return true;
+  }
+
+  /** 58 mm roll, font A: 32 columns. Thermer reads <bold align format> at the start of a line. */
+  const SLIP_COLS = 32;
+
+  function slipText(value) {
+    return String(value || '')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[<>]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function slipPair(left, right) {
+    left = slipText(left);
+    right = slipText(right);
+    if (!right) return left;
+    if (left.length + 1 + right.length <= SLIP_COLS) return left + ' '.repeat(SLIP_COLS - left.length - right.length) + right;
+    return left + '\n' + right.padStart(SLIP_COLS);
+  }
+
+  function slipTag(text, bold, align, format) {
+    return String(text).split('\n').filter(line => line.trim()).map(line => `<${bold}${align}${format}>${line.replace(/[<>]/g, '')}`).join('\n');
+  }
+
+  function blankTags(n) {
+    return Array.from({ length: n }, () => '<000> ').join('\n');
+  }
+
+  function customerTags(bill, s, lines, pays) {
+    const out = [];
+    const add = (text, bold, align, format) => {
+      const clean = text == null ? '' : String(text);
+      if (!slipText(clean) && !clean.includes('\n')) return;
+      out.push(slipTag(clean, bold || 0, align || 0, format || 0));
+    };
+    const title = slipText(s.company_name || APP_CONFIG.companyName).toUpperCase();
+    add(title, 1, 1, title.length > 14 ? 0 : 2);
+    if (s.address) add(slipText(s.address), 0, 1, 4);
+    if (s.phone) add(slipText(s.phone), 0, 1, 4);
+    if (s.gstin) add(slipText('GSTIN ' + s.gstin), 0, 1, 4);
+    add(slipPair('Bill ' + (bill.bill_no || ''), U.fmtDateTime(bill.closed_at || bill.opened_at)));
+    const meta = billMeta(bill);
+    if (meta) add(slipText(meta));
+    add('-'.repeat(SLIP_COLS));
+    lines.forEach(l => {
+      add(slipPair(qtyLabel(l.qty) + ' x ' + l.item_name, U.money(l.amount)));
+      if (l.note) add('  ' + slipText(l.note), 0, 0, 4);
+    });
+    add('-'.repeat(SLIP_COLS));
+    if (Number(bill.discount) > 0) add(slipPair('Discount', '-' + U.money(bill.discount)));
+    if (Number(bill.tax) > 0) add(slipPair('Includes GST ' + bill.tax_percent + '%', U.money(bill.tax)), 0, 0, 4);
+    add(slipPair('Total', 'Rs ' + U.money(bill.total)), 1);
+    pays.forEach(p => add(slipPair(p.mode, U.money(p.amount))));
+    if (bill.status === 'Void') add(slipText('VOID' + (bill.void_reason ? ' - ' + bill.void_reason : '')), 1, 1);
+    add(slipText(s.receipt_footer || 'Thank you. Visit again.'), 0, 1);
+    if (s.upi_id) add(slipText('UPI ' + s.upi_id), 0, 1, 4);
+    return out;
+  }
+
+  function counterTags(bill, lines) {
+    const out = [];
+    const add = (text, bold, align, format) => {
+      if (!slipText(text)) return;
+      out.push(slipTag(text, bold || 0, align || 0, format || 0));
+    };
+    add('COUNTER', 1, 1, 2);
+    add(slipPair('Bill ' + (bill.bill_no || ''), U.fmtDateTime(bill.closed_at || bill.opened_at)));
+    const meta = billMeta(bill);
+    if (meta) add(slipText(meta));
+    add('-'.repeat(SLIP_COLS));
+    lines.forEach(l => {
+      add(slipText(qtyLabel(l.qty) + ' x ' + l.item_name));
+      if (l.note) add('  ' + slipText(l.note), 0, 0, 4);
+    });
+    if (bill.status === 'Void') add(slipText('VOID' + (bill.void_reason ? ' - ' + bill.void_reason : '')), 1, 1);
+    return out;
+  }
+
+  /** Opens the Thermer app (package mate.bluetoothprint) with the receipt text. */
+  function handToThermer(markup) {
+    window.location.href = 'intent:#Intent;action=android.intent.action.SEND;type=text/plain;package=mate.bluetoothprint;S.android.intent.extra.TEXT='
+      + encodeURIComponent(markup) + ';end';
   }
 
   return {
