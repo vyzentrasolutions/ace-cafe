@@ -187,13 +187,13 @@ Views.settings = {
       <form class="card mt-4" id="print-form">
         <h5 class="card-header">Receipts</h5>
         <div class="card-body pb-0">
-          <p class="text-muted small">On the phone, Print sends the bill to the paired printer. The phone asks for it once, then later bills print on their own. On a computer, the browser print window is used.</p>
-          <label class="form-label" for="printer-app">Printer app on this phone</label>
+          <p class="text-muted small">On the phone, the first Print bill after the till is opened asks for the printer once. Later bills use that same connection while the till stays open. Refresh the page and it asks once more. On a computer, the browser print window is used.</p>
+          <label class="form-label" for="printer-app">How this phone prints</label>
           <select class="form-select mb-1" id="printer-app">
-            ${[['thermer', 'Thermer'], ['rawbt', 'RawBT'], ['ask', 'Ask each time']].map(([value, label]) =>
+            ${[['thermer', 'Paired printer'], ['rawbt', 'RawBT'], ['ask', 'Ask each time']].map(([value, label]) =>
               `<option value="${value}" ${Cafe.printerApp() === value ? 'selected' : ''}>${label}</option>`).join('')}
           </select>
-          <div class="form-text mb-3">Used only if the receipt printer cannot be reached directly.</div>
+          <div class="form-text mb-3">Paired printer sends the bill straight to the printer. RawBT and Ask each time hand it to another app.</div>
           <button type="button" class="btn btn-sm btn-outline-secondary mb-3" id="printer-forget">Choose the printer again</button>
           ${row('print_customer', prefs.customer, 'Customer bill', 'Café name, items with rates, GST, total and payment.')}
           ${row('print_counter', prefs.counter, 'Counter slip', 'Bill number, table and quantities only. No prices.')}

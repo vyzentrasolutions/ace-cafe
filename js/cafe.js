@@ -746,66 +746,93 @@ const Cafe = (() => {
       if (window.UI) UI.toast(err.message || 'Could not reach the printer', 'danger');
       return;
     }
-    shareSlip(text);
+    if (window.UI) UI.toast('This phone cannot reach the printer', 'danger');
   }
 
   const BT_SERVICES = [
     '000018f0-0000-1000-8000-00805f9b34fb',
     '0000ff00-0000-1000-8000-00805f9b34fb',
+    '0000ffe0-0000-1000-8000-00805f9b34fb',
     '0000fee7-0000-1000-8000-00805f9b34fb',
+    '0000ae30-0000-1000-8000-00805f9b34fb',
     '49535343-fe7d-4ae5-8fa9-9fafd205e455',
     'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
     '6e400001-b5a3-f393-e0a9-e50e24dcca9e'
   ];
   let printerLink = null;
+  let choosingPrinter = null;
+  let printChain = Promise.resolve();
 
   function forgetPrinter() {
     if (printerLink) {
       try { printerLink.device.gatt.disconnect(); } catch (err) { /* already closed */ }
     }
     printerLink = null;
+    choosingPrinter = null;
     localStorage.removeItem('ace_bt_id');
   }
 
-  /** The phone asks for the printer once. The link stays open for the next bills. */
-  async function printBluetooth(text) {
-    if (!navigator.bluetooth || !navigator.bluetooth.requestDevice) return false;
-    let device = printerLink && printerLink.device;
-    if (!device) {
-      const saved = localStorage.getItem('ace_bt_id');
-      if (saved && navigator.bluetooth.getDevices) {
-        const known = await navigator.bluetooth.getDevices();
-        device = known.find(d => d.id === saved) || null;
-      }
-    }
-    if (!device) {
+  /**
+   * First print after the till opens asks for the printer. The chosen device
+   * stays in this tab, and the radio link stays up, so later bills skip the
+   * pairing box. A refresh clears it, so the next bill asks once.
+   */
+  function printBluetooth(text) {
+    if (!navigator.bluetooth || !navigator.bluetooth.requestDevice) return Promise.resolve(false);
+    const deviceReady = chosenPrinter();
+    const run = printChain.then(async () => {
+      await deviceReady;
+      return sendToPrinter(text);
+    });
+    printChain = run.catch(() => {});
+    return run;
+  }
+
+  function chosenPrinter() {
+    if (printerLink) return Promise.resolve(printerLink.device);
+    if (!choosingPrinter) {
       if (window.UI) UI.toast('Choose the receipt printer');
-      device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BT_SERVICES });
-      localStorage.setItem('ace_bt_id', device.id);
-    }
-    let writer = printerLink && printerLink.device === device && device.gatt.connected ? printerLink.writer : null;
-    if (!writer) {
-      const server = device.gatt.connected ? device.gatt : await device.gatt.connect();
-      for (const uuid of BT_SERVICES) {
-        try {
-          const service = await server.getPrimaryService(uuid);
-          const chars = await service.getCharacteristics();
-          writer = chars.find(c => c.properties.writeWithoutResponse || c.properties.write) || null;
-          if (writer) break;
-        } catch (err) { /* this printer does not offer that service */ }
-      }
-      if (!writer) throw new Error('That device is not the receipt printer');
-      if (!printerLink || printerLink.device !== device) {
+      choosingPrinter = navigator.bluetooth.requestDevice({
+        acceptAllDevices: true,
+        optionalServices: BT_SERVICES
+      }).then(device => {
+        printerLink = { device, writer: null };
         device.addEventListener('gattserverdisconnected', () => {
           if (printerLink && printerLink.device === device) printerLink.writer = null;
         });
+        return device;
+      }).finally(() => { choosingPrinter = null; });
+    }
+    return choosingPrinter;
+  }
+
+  async function sendToPrinter(text) {
+    const device = await chosenPrinter();
+    let writer = printerLink && printerLink.device === device && device.gatt.connected ? printerLink.writer : null;
+    if (!writer) {
+      const server = device.gatt.connected ? device.gatt : await device.gatt.connect();
+      const services = [];
+      for (const uuid of BT_SERVICES) {
+        try { services.push(await server.getPrimaryService(uuid)); } catch (err) { /* not this service */ }
       }
-      printerLink = { device, writer };
+      try {
+        (await server.getPrimaryServices()).forEach(service => {
+          if (!services.some(have => have.uuid === service.uuid)) services.push(service);
+        });
+      } catch (err) { /* the known list above is the set this phone will allow */ }
+      for (const service of services) {
+        try {
+          const chars = await service.getCharacteristics();
+          writer = chars.find(c => c.properties.writeWithoutResponse || c.properties.write) || null;
+          if (writer) break;
+        } catch (err) { /* characteristic list blocked */ }
+      }
+      if (!writer) throw new Error('That device is not the receipt printer');
+      printerLink.writer = writer;
     }
     const data = escpos(text);
-    const step = writer.properties.writeWithoutResponse ? 180 : 100;
-    for (let i = 0; i < data.length; i += step) {
-      const slice = data.slice(i, i + step);
+    for (let i = 0; i < data.length; i += 20) {
+      const slice = data.slice(i, i + 20);
       if (writer.properties.writeWithoutResponse) await writer.writeValueWithoutResponse(slice);
       else await writer.writeValue(slice);
     }
@@ -823,17 +850,6 @@ const Cafe = (() => {
     });
     bytes.push(0x1b, 0x64, 0x03);
     return new Uint8Array(bytes);
-  }
-
-  function shareSlip(text) {
-    if (!navigator.share) {
-      if (window.UI) UI.toast('This phone cannot hand the bill to Thermer', 'danger');
-      return;
-    }
-    navigator.share({ title: 'Ace Café bill', text }).catch(err => {
-      if (err && err.name === 'AbortError') return;
-      if (window.UI) UI.toast(err.message || 'Could not open the share list', 'danger');
-    });
   }
 
   return {
