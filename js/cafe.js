@@ -735,8 +735,19 @@ const Cafe = (() => {
       clickHref('intent://base64,' + b64 + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end');
       return;
     }
-    clickHref('intent://send/#Intent;action=android.intent.action.SEND;type=text/plain;package=mate.bluetoothprint;S.android.intent.extra.TEXT='
-      + encodeURIComponent(markup) + ';end');
+    // ACTION_SEND only opens Thermer's editor. The print scheme carries the
+    // receipt and Thermer sends it to the paired printer.
+    const entries = markup.split('\n').map(line => {
+      const tag = line.match(/^<([01])([012])([0-4])>(.*)$/);
+      return {
+        type: 0,
+        content: tag ? (tag[4].length ? tag[4] : ' ') : line,
+        bold: tag ? Number(tag[1]) : 0,
+        align: tag ? Number(tag[2]) : 0,
+        format: tag ? Number(tag[3]) : 0
+      };
+    }).filter(entry => entry.content.length);
+    clickHref('my.bluetoothprint.scheme://' + encodeURIComponent(JSON.stringify(entries)));
   }
 
   return {
