@@ -543,25 +543,28 @@ const Cafe = (() => {
     return bits.join(' · ');
   }
 
-  const RECEIPT_CSS = `
-    @page { size: 80mm auto; margin: 0; }
+  /** 58 mm roll. The head prints about 48 mm of that. */
+  function receiptCss(pageSize) {
+    return `
+    @page { size: ${pageSize}; margin: 0; }
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; }
-    body { font-family: "Segoe UI", sans-serif; color: #000; width: 72mm; margin: 0 auto; }
-    .slip { padding: 3mm 0 5mm; }
-    .slip.break { break-before: page; page-break-before: always; }
-    h1 { font-size: 16px; letter-spacing: 0.08em; text-align: center; margin: 0 0 2px; }
-    .kicker { text-align: center; font-size: 13px; font-weight: 700; letter-spacing: 0.18em; margin: 0 0 4px; }
-    .center { text-align: center; } .muted { font-size: 11px; }
-    .rule { border-top: 1px dashed #000; margin: 6px 0; }
-    .row, .line { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; }
-    .line b { font-weight: 600; } .grow { flex: 1; }
-    .ticket { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
-    .qty { min-width: 2.6em; font-size: 16px; font-weight: 700; } .note { font-size: 11px; }
-    .amt { min-width: 52px; text-align: right; }
-    .total { font-size: 15px; font-weight: 700; }
-    .foot { text-align: center; margin-top: 8px; font-size: 11px; }
+    body { font-family: "Segoe UI", sans-serif; color: #000; width: 48mm; margin: 0 auto; }
+    .slip { padding: 2mm 0 3mm; }
+    .slip.break { margin-top: 3mm; padding-top: 2mm; border-top: 1px dashed #000; }
+    h1 { font-size: 14px; letter-spacing: 0.06em; text-align: center; margin: 0 0 2px; }
+    .kicker { text-align: center; font-size: 12px; font-weight: 700; letter-spacing: 0.14em; margin: 0 0 2px; }
+    .center { text-align: center; } .muted { font-size: 10px; }
+    .rule { border-top: 1px dashed #000; margin: 4px 0; }
+    .row, .line { display: flex; justify-content: space-between; gap: 4px; font-size: 11px; }
+    .line b { font-weight: 600; } .grow { flex: 1; min-width: 0; }
+    .ticket { display: flex; align-items: baseline; gap: 4px; font-size: 12px; }
+    .qty { min-width: 2.2em; font-size: 13px; font-weight: 700; } .note { font-size: 10px; }
+    .amt { min-width: 36px; text-align: right; white-space: nowrap; }
+    .total { font-size: 13px; font-weight: 700; }
+    .foot { text-align: center; margin-top: 6px; font-size: 10px; }
   `;
+  }
 
   function customerSlip(bill, s, lines, pays) {
     const name = s.company_name || APP_CONFIG.companyName;
@@ -626,7 +629,7 @@ const Cafe = (() => {
     const slips = [];
     if (prefs.customer) slips.push(customerSlip(bill, s, lines, pays));
     if (prefs.counter) slips.push(counterSlip(bill, lines));
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${U.esc(bill.bill_no || 'Bill')}</title><style>${RECEIPT_CSS}</style></head><body>${
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${U.esc(bill.bill_no || 'Bill')}</title><style id="receipt-css">${receiptCss('58mm auto')}</style></head><body>${
       slips.map((body, i) => `<section class="slip${i ? ' break' : ''}">${body}</section>`).join('')
     }</body></html>`;
     let frame = document.getElementById('ace-print-frame');
@@ -634,17 +637,23 @@ const Cafe = (() => {
       frame = document.createElement('iframe');
       frame.id = 'ace-print-frame';
       frame.setAttribute('aria-hidden', 'true');
-      frame.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
       document.body.appendChild(frame);
     }
+    frame.style.cssText = 'position:fixed;width:58mm;height:800px;border:0;left:-80mm;top:0';
     const doc = frame.contentDocument;
     doc.open();
     doc.write(html);
     doc.close();
     setTimeout(() => {
-      frame.contentWindow.focus();
-      frame.contentWindow.print();
-    }, 80);
+      const px = doc.body ? doc.body.scrollHeight : 0;
+      const mm = px > 0 ? Math.max(30, Math.ceil(px * 25.4 / 96) + 6) : 0;
+      const style = doc.getElementById('receipt-css');
+      if (style && mm) style.textContent = receiptCss('58mm ' + mm + 'mm');
+      setTimeout(() => {
+        frame.contentWindow.focus();
+        frame.contentWindow.print();
+      }, 40);
+    }, 60);
     return true;
   }
 
