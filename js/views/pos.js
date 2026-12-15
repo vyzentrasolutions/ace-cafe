@@ -201,7 +201,7 @@ Views.pos = {
     }
     box.innerHTML = items.map(i => `
       <button type="button" class="item-tile" data-add="${U.esc(i.id)}">
-        <span class="item-name">${U.esc(i.name)}</span>
+        <span class="item-name">${Cafe.dietMark(i.diet)}<span>${U.esc(i.name)}</span></span>
         <span class="item-price">${U.inr(i.price)}</span>
       </button>`).join('');
   },

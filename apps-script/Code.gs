@@ -21,7 +21,7 @@ const COMMON_FIELDS = ['id', 'created_at', 'created_by', 'updated_at', 'updated_
 
 const SCHEMA = {
   MenuCategories: ['name', 'sort', 'active'],
-  MenuItems:      ['category_id', 'name', 'price', 'available', 'sort'],
+  MenuItems:      ['category_id', 'name', 'price', 'available', 'sort', 'diet'],
   Bills:          ['bill_no', 'bill_date', 'opened_at', 'closed_at', 'service', 'table_no', 'customer_name', 'customer_phone', 'status', 'void_reason', 'discount', 'subtotal', 'tax_percent', 'tax', 'total', 'notes'],
   BillItems:      ['bill_id', 'menu_item_id', 'item_name', 'qty', 'rate', 'amount', 'note', 'sort'],
   BillPayments:   ['bill_id', 'mode', 'amount', 'ref', 'status', 'paid_at'],
@@ -110,6 +110,7 @@ const VALIDATORS = {
     if (!row.category_id) throw invalid_('Choose a category');
     if (row.price < 0) throw invalid_("Price can't be negative");
     if (row.available === '' || row.available == null) row.available = true;
+    if (row.diet !== 'egg' && row.diet !== 'nonveg') row.diet = 'veg';
   },
   Bills: function (row, prev, ctx) {
     if (row.is_deleted) {
@@ -226,10 +227,15 @@ function seedMenu_() {
     return row;
   }
   [
-    ['cat-coffee', 'Coffee', 1],
-    ['cat-tea', 'Tea', 2],
-    ['cat-coolers', 'Coolers', 3],
-    ['cat-snacks', 'Snacks', 4]
+    ['cat-idly', 'Idly & Vada', 1],
+    ['cat-dosa', 'Dosa', 2],
+    ['cat-benne', 'Benne Dosa', 3],
+    ['cat-bread', 'Chapati & Parota', 4],
+    ['cat-egg', 'Egg', 5],
+    ['cat-curry', 'Curry & Fry', 6],
+    ['cat-sweets', 'Sweets', 7],
+    ['cat-drinks', 'Tea & Coffee', 8],
+    ['cat-bakery', 'Bakery', 9]
   ].forEach(function (c) {
     const row = blankRow_('MenuCategories');
     row.id = c[0]; row.name = c[1]; row.sort = c[2]; row.active = true;
@@ -238,24 +244,71 @@ function seedMenu_() {
   writeTable_(cats);
   const items = readTable_('MenuItems', true);
   [
-    ['item-espresso', 'cat-coffee', 'Espresso', 80, 1],
-    ['item-americano', 'cat-coffee', 'Americano', 100, 2],
-    ['item-cappuccino', 'cat-coffee', 'Cappuccino', 120, 3],
-    ['item-latte', 'cat-coffee', 'Latte', 130, 4],
-    ['item-filter', 'cat-coffee', 'Filter Coffee', 60, 5],
-    ['item-masala', 'cat-tea', 'Masala Chai', 40, 1],
-    ['item-ginger', 'cat-tea', 'Ginger Tea', 40, 2],
-    ['item-greentea', 'cat-tea', 'Green Tea', 50, 3],
-    ['item-coldcoffee', 'cat-coolers', 'Cold Coffee', 140, 1],
-    ['item-lemon', 'cat-coolers', 'Lemon Soda', 70, 2],
-    ['item-lime', 'cat-coolers', 'Fresh Lime', 60, 3],
-    ['item-puff', 'cat-snacks', 'Veg Puff', 40, 1],
-    ['item-bun', 'cat-snacks', 'Bun Butter Jam', 50, 2],
-    ['item-fries', 'cat-snacks', 'French Fries', 90, 3],
-    ['item-sandwich', 'cat-snacks', 'Veg Sandwich', 80, 4]
+    ['item-thattai-idly', 'cat-idly', 'Thattai Idly (1)', 59, 1, 'veg'],
+    ['item-rice-idly', 'cat-idly', 'Rice Idly (3)', 39, 2, 'veg'],
+    ['item-sambar-mini-idly', 'cat-idly', 'Sambar Mini Idly (8)', 39, 3, 'veg'],
+    ['item-ghee-podi-mini-idly', 'cat-idly', 'Ghee Podi Mini Idly (8)', 49, 4, 'veg'],
+    ['item-ghee-rice-pongal', 'cat-idly', 'Ghee Rice Pongal', 39, 5, 'veg'],
+    ['item-ghee-podi-pongal', 'cat-idly', 'Ghee Podi Pongal', 49, 6, 'veg'],
+    ['item-medhu-vada', 'cat-idly', 'Medhu Vada (Big)', 15, 7, 'veg'],
+    ['item-thatte-vada', 'cat-idly', 'Thatte Vada (2)', 25, 8, 'veg'],
+    ['item-thatte-vada-single', 'cat-idly', 'Thatte Vada (Single)', 15, 9, 'veg'],
+    ['item-sambar-vada', 'cat-idly', 'Sambar Vada', 25, 10, 'veg'],
+    ['item-plain-dosa', 'cat-dosa', 'Plain Dosa', 20, 1, 'veg'],
+    ['item-masala-dosa', 'cat-dosa', 'Masala Dosa', 39, 2, 'veg'],
+    ['item-rava-dosa', 'cat-dosa', 'Rava Dosa', 49, 3, 'veg'],
+    ['item-onion-rava-dosa', 'cat-dosa', 'Onion Rava Dosa', 45, 4, 'veg'],
+    ['item-ghee-nellore-dosa', 'cat-dosa', 'Ghee Nellore Karam Dosa', 35, 5, 'veg'],
+    ['item-nellore-dosa', 'cat-dosa', 'Nellore Karam Dosa', 39, 6, 'veg'],
+    ['item-ragi-dosa', 'cat-dosa', 'Ragi Dosa', 25, 7, 'veg'],
+    ['item-set-dosa', 'cat-dosa', 'Set Dosa', 25, 8, 'veg'],
+    ['item-uthappam', 'cat-dosa', 'Uthappam', 39, 9, 'veg'],
+    ['item-onion-uthappam', 'cat-dosa', 'Onion Uthappam', 35, 10, 'veg'],
+    ['item-pesarattu', 'cat-dosa', 'Pesarattu', 49, 11, 'veg'],
+    ['item-ghee-pesarattu', 'cat-dosa', 'Ghee Pesarattu', 59, 12, 'veg'],
+    ['item-masala-pesarattu', 'cat-dosa', 'Masala Pesarattu', 69, 13, 'veg'],
+    ['item-egg-dosa', 'cat-dosa', 'Egg Dosa', 39, 14, 'egg'],
+    ['item-double-egg-dosa', 'cat-dosa', 'Double Egg Dosa', 49, 15, 'egg'],
+    ['item-mutton-keema-dosa', 'cat-dosa', 'Mutton Keema Dosa', 129, 16, 'nonveg'],
+    ['item-chicken-keema-dosa', 'cat-dosa', 'Chicken Keema Dosa', 129, 17, 'nonveg'],
+    ['item-benne-dosa', 'cat-benne', 'Benne Dosa', 49, 1, 'veg'],
+    ['item-masala-benne', 'cat-benne', 'Masala Benne Dosa', 65, 2, 'veg'],
+    ['item-ghee-karam-benne', 'cat-benne', 'Ghee Karam Benne Dosa', 89, 3, 'veg'],
+    ['item-ghee-podi-benne', 'cat-benne', 'Ghee Podi Benne Dosa', 79, 4, 'veg'],
+    ['item-butter-benne', 'cat-benne', 'Butter Benne Dosa', 55, 5, 'veg'],
+    ['item-ghee-benne', 'cat-benne', 'Ghee Benne Dosa', 59, 6, 'veg'],
+    ['item-chapati', 'cat-bread', 'Chapati (2)', 25, 1, 'veg'],
+    ['item-egg-chapati', 'cat-bread', 'Egg Chapati', 49, 2, 'egg'],
+    ['item-double-egg-chapati', 'cat-bread', 'Double Egg Chapati', 59, 3, 'egg'],
+    ['item-parota', 'cat-bread', 'Parota (2)', 39, 4, 'veg'],
+    ['item-joint-parota', 'cat-bread', 'Joint Parotta', 89, 5, 'veg'],
+    ['item-bun-parota', 'cat-bread', 'Bun Parota', 39, 6, 'veg'],
+    ['item-poori', 'cat-bread', 'Poori (Small, 5)', 69, 7, 'veg'],
+    ['item-chicken-parota', 'cat-bread', 'Chicken Parotta', 79, 8, 'nonveg'],
+    ['item-omlet', 'cat-egg', 'Omlet', 20, 1, 'egg'],
+    ['item-half-boil', 'cat-egg', 'Half Boil', 25, 2, 'egg'],
+    ['item-only-white', 'cat-egg', 'Only White', 39, 3, 'egg'],
+    ['item-double-omlet', 'cat-egg', 'Double Egg Omlet', 49, 4, 'egg'],
+    ['item-egg-masala', 'cat-egg', 'Egg Masala (2)', 59, 5, 'egg'],
+    ['item-chicken-curry', 'cat-curry', 'Chicken Curry', 89, 1, 'nonveg'],
+    ['item-chilli-chicken', 'cat-curry', 'Chilli Chicken with Chicken Curry', 129, 2, 'nonveg'],
+    ['item-natu-kodi', 'cat-curry', 'Natu Kodi Pulusu', 119, 3, 'nonveg'],
+    ['item-fish-fry', 'cat-curry', 'Fish Fry', 49, 4, 'nonveg'],
+    ['item-liver-fry', 'cat-curry', 'Liver Fry (1 kg)', 159, 5, 'nonveg'],
+    ['item-mutton-roast', 'cat-curry', 'Mutton Roast (4)', 89, 6, 'nonveg'],
+    ['item-rice-kheer', 'cat-sweets', 'Rice Kheer (100 g)', 49, 1, 'veg'],
+    ['item-gulab-jamun', 'cat-sweets', 'Gulab Jamun with Rabdi', 79, 2, 'veg'],
+    ['item-choco-jamun', 'cat-sweets', 'Choco Jamun with Ice Cream', 69, 3, 'veg'],
+    ['item-kesari', 'cat-sweets', 'Kesari Bath (120 g)', 59, 4, 'veg'],
+    ['item-tea', 'cat-drinks', 'Tea', 25, 1, 'veg'],
+    ['item-allam-tea', 'cat-drinks', 'Allam Tea', 39, 2, 'veg'],
+    ['item-milk', 'cat-drinks', 'Milk', 15, 3, 'veg'],
+    ['item-badam-palu', 'cat-drinks', 'Badam Palu', 25, 4, 'veg'],
+    ['item-filter-coffee', 'cat-drinks', 'Filter Coffee', 25, 5, 'veg'],
+    ['item-maska-bun', 'cat-bakery', 'Maska Bun', 35, 1, 'veg']
   ].forEach(function (it) {
     const row = blankRow_('MenuItems');
-    row.id = it[0]; row.category_id = it[1]; row.name = it[2]; row.price = it[3]; row.sort = it[4]; row.available = true;
+    row.id = it[0]; row.category_id = it[1]; row.name = it[2]; row.price = it[3]; row.sort = it[4]; row.diet = it[5]; row.available = true;
     items.appended.push(stamp(row));
   });
   writeTable_(items);

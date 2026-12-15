@@ -163,6 +163,7 @@ const Store = (() => {
         const patch = pendingPatch(t, srv.id);
         let row = { ...srv, ...(patch || {}), _srv: srv.updated_at, _pending: !!patch };
         if (t === 'Bills' && row.status === 'Paid') paidRepairs.delete(srv.id);
+        if (t === 'MenuItems' && local && local.diet && !row.diet) row.diet = local.diet;
         const total = Math.max(Number(row.total) || 0, Number(local && local.total) || 0);
         // A slow save can echo the earlier Open row after the till has taken
         // the money. Keep it paid here, or the next ticket leaves it stuck Open.

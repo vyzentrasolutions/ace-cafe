@@ -1495,7 +1495,18 @@ body[data-page="pos"] #page-content { padding-top: 0.75rem !important; }
   box-shadow: var(--shadow-sm);
 }
 .item-tile:active { transform: scale(0.98); }
-.item-name { font-weight: 700; color: var(--ink); line-height: 1.25; }
+.item-name { font-weight: 700; color: var(--ink); line-height: 1.25; display: flex; align-items: flex-start; gap: 0.4rem; }
+.diet-mark {
+  width: 13px; height: 13px; flex: 0 0 auto; margin-top: 0.15rem;
+  border: 1.5px solid currentColor; border-radius: 2px; position: relative;
+}
+.diet-mark::after {
+  content: ''; position: absolute; width: 6px; height: 6px; border-radius: 50%;
+  background: currentColor; top: 50%; left: 50%; transform: translate(-50%, -50%);
+}
+.diet-veg { color: #1b7a3a; }
+.diet-egg { color: #b8860b; }
+.diet-nonveg { color: #b42318; }
 .item-price { color: #6E5220; font-weight: 800; margin-top: 0.45rem; }
 .pos-empty { grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 2rem 1rem; }
 

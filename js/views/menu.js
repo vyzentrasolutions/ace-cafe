@@ -39,7 +39,7 @@ Views.menu = {
       </div>
       <div class="list-group list-group-flush">
         ${sorted.map(i => `<div class="list-group-item d-flex justify-content-between align-items-center gap-3 ${Cafe.isOn(i.available) ? '' : 'text-muted'}">
-          <span class="fw-semibold">${U.esc(i.name)}${Cafe.isOn(i.available) ? '' : ' · unavailable'}</span>
+          <span class="fw-semibold d-inline-flex align-items-center gap-2">${Cafe.dietMark(i.diet)}<span>${U.esc(i.name)}${Cafe.isOn(i.available) ? '' : ' · unavailable'}</span></span>
           <span class="d-flex align-items-center gap-2">
             <span class="fw-semibold">${U.inr(i.price)}</span>
             <button type="button" class="btn btn-sm btn-outline-secondary" data-item-hide="${U.esc(i.id)}">${Cafe.isOn(i.available) ? 'Hide' : 'Show'}</button>
@@ -88,6 +88,11 @@ Views.menu = {
       title: item ? 'Edit item' : 'New item',
       fields: [
         { name: 'name', label: 'Name', required: true, maxlength: 60, value: item ? item.name : '' },
+        { name: 'diet', label: 'Kind', type: 'select', required: true, value: item && item.diet ? item.diet : 'veg', options: [
+          { value: 'veg', label: 'Veg' },
+          { value: 'egg', label: 'Egg' },
+          { value: 'nonveg', label: 'Non-veg' }
+        ] },
         { name: 'price', label: 'Price (₹, including GST)', type: 'number', inputmode: 'decimal', step: '0.01', required: true, value: item ? item.price : '' },
         { name: 'category_id', label: 'Category', type: 'select', required: true, value: item ? item.category_id : categoryId, options: cats.map(c => ({ value: c.id, label: c.name })) }
       ]
@@ -99,6 +104,7 @@ Views.menu = {
     await Store.save('MenuItems', {
       id: item ? item.id : undefined,
       name: data.name.trim(),
+      diet: data.diet === 'egg' || data.diet === 'nonveg' ? data.diet : 'veg',
       price,
       category_id: data.category_id,
       sort,
