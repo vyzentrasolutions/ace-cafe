@@ -543,12 +543,14 @@ const Cafe = (() => {
     return bits.join(' · ');
   }
 
-  /** 58 mm roll. The head prints about 48 mm of that. */
-  function receiptCss(pageSize) {
+  /** 58 mm roll. The head prints about 48 mm of that. Height, when given, is the bill. */
+  function receiptCss(pageSize, heightMm) {
+    const fitted = heightMm ? `html, body { height: ${heightMm}mm; max-height: ${heightMm}mm; overflow: hidden; }` : '';
     return `
     @page { size: ${pageSize}; margin: 0; }
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; }
+    ${fitted}
     body { font-family: "Segoe UI", sans-serif; color: #000; width: 48mm; margin: 0 auto; }
     .slip { padding: 2mm 0 3mm; }
     .slip.break { margin-top: 3mm; padding-top: 2mm; border-top: 1px dashed #000; }
@@ -639,21 +641,29 @@ const Cafe = (() => {
       frame.setAttribute('aria-hidden', 'true');
       document.body.appendChild(frame);
     }
-    frame.style.cssText = 'position:fixed;width:58mm;height:800px;border:0;left:-80mm;top:0';
+    frame.style.cssText = 'position:fixed;width:58mm;height:auto;border:0;left:-80mm;top:0';
     const doc = frame.contentDocument;
-    doc.open();
-    doc.write(html);
-    doc.close();
+    const write = (page, heightMm) => {
+      doc.open();
+      doc.write(html.replace(receiptCss('58mm auto'), receiptCss(page, heightMm)));
+      doc.close();
+    };
+    write('58mm auto');
     setTimeout(() => {
-      const px = doc.body ? doc.body.scrollHeight : 0;
-      const mm = px > 0 ? Math.max(30, Math.ceil(px * 25.4 / 96) + 6) : 0;
-      const style = doc.getElementById('receipt-css');
-      if (style && mm) style.textContent = receiptCss('58mm ' + mm + 'mm');
+      const slips = doc.querySelectorAll('.slip');
+      let px = 0;
+      if (slips.length) {
+        const top = slips[0].getBoundingClientRect().top;
+        const bottom = slips[slips.length - 1].getBoundingClientRect().bottom;
+        px = Math.ceil(bottom - top);
+      }
+      const mm = px > 0 ? Math.max(28, Math.ceil(px * 25.4 / 96) + 4) : 0;
+      if (mm) write('58mm ' + mm + 'mm', mm);
       setTimeout(() => {
         frame.contentWindow.focus();
         frame.contentWindow.print();
-      }, 40);
-    }, 60);
+      }, 80);
+    }, 80);
     return true;
   }
 
