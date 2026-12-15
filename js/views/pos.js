@@ -1,6 +1,7 @@
 /**
  * The till. Categories and item tiles on the left, the open bill on the right.
- * On a phone the bill is a sheet above the bottom bar.
+ * On a phone, tapping an item stays on the menu. The bar opens the bill as a
+ * sheet, with payment fixed at the bottom.
  */
 Views.pos = {
   title: 'POS',
@@ -15,12 +16,17 @@ Views.pos = {
   render(el) {
     this.root = el;
     this.mountedFor = undefined;
+    document.body.classList.remove('pos-sheet-open');
     el.innerHTML = `
       <div class="pos-shell">
         <section class="pos-menu">
           <div class="pos-tools">
             <label class="visually-hidden" for="pos-search">Search the menu</label>
-            <input id="pos-search" class="form-control" placeholder="Search the menu" autocomplete="off" enterkeyhint="search" value="${U.esc(this.q)}">
+            <div class="pos-search">
+              <i class="bx bx-search" aria-hidden="true"></i>
+              <input id="pos-search" class="form-control" placeholder="Search the menu" autocomplete="off" enterkeyhint="search" value="${U.esc(this.q)}">
+              <button type="button" class="pos-search-clear ${this.q ? '' : 'd-none'}" data-clear-search aria-label="Clear search"><i class="bx bx-x"></i></button>
+            </div>
           </div>
           <div class="cat-row" id="pos-cats"></div>
           <div class="item-grid" id="pos-grid"></div>
@@ -32,8 +38,12 @@ Views.pos = {
 
     el.querySelector('#pos-search').addEventListener('input', e => {
       this.q = e.target.value;
+      e.target.parentElement.querySelector('[data-clear-search]')?.classList.toggle('d-none', !this.q);
       this.paintGrid();
+      const grid = document.getElementById('pos-grid');
+      if (grid) grid.scrollTop = 0;
     });
+    this.bindKeyboard();
     // The page element is reused. A new listener on every visit was counting one tap twice.
     if (this._click) el.removeEventListener('click', this._click);
     this._click = e => this.onClick(e);
@@ -51,13 +61,56 @@ Views.pos = {
   },
 
   openTicket() {
-    document.getElementById('pos-ticket')?.classList.add('open');
+    const ticket = document.getElementById('pos-ticket');
+    if (!ticket) return;
+    ticket.classList.add('open');
     document.getElementById('pos-backdrop')?.classList.add('open');
+    document.body.classList.add('pos-sheet-open');
+    if (document.activeElement && document.activeElement.id === 'pos-search') document.activeElement.blur();
   },
 
   closeTicket() {
     document.getElementById('pos-ticket')?.classList.remove('open');
     document.getElementById('pos-backdrop')?.classList.remove('open');
+    document.body.classList.remove('pos-sheet-open');
+    document.getElementById('pos-ticket')?.style.setProperty('--pos-kb', '0px');
+  },
+
+  /** Phone keyboards resize the visual viewport; lift the sheet above the keys. */
+  bindKeyboard() {
+    if (this._vv || !window.visualViewport) return;
+    this._vv = () => {
+      const ticket = document.getElementById('pos-ticket');
+      if (!ticket) return;
+      if (!ticket.classList.contains('open')) {
+        ticket.style.setProperty('--pos-kb', '0px');
+        return;
+      }
+      const vv = window.visualViewport;
+      const overlap = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      ticket.style.setProperty('--pos-kb', overlap > 80 ? Math.round(overlap) + 'px' : '0px');
+    };
+    window.visualViewport.addEventListener('resize', this._vv);
+    window.visualViewport.addEventListener('scroll', this._vv);
+  },
+
+  nudgeAdded(menuItemId) {
+    const tile = document.querySelector('#pos-grid [data-add="' + menuItemId + '"]');
+    if (tile) {
+      tile.classList.add('is-added');
+      window.setTimeout(() => tile.classList.remove('is-added'), 480);
+    }
+    const bar = document.getElementById('pos-bar');
+    if (!bar || bar.classList.contains('d-none')) return;
+    bar.classList.remove('is-bump');
+    void bar.offsetWidth;
+    bar.classList.add('is-bump');
+  },
+
+  lastPaid() {
+    const paidId = sessionStorage.getItem('ace_last_paid');
+    const paid = paidId && Store.get('Bills', paidId);
+    return paid && paid.status === 'Paid' ? paid : null;
   },
 
   /** Enter takes payment once the bill has items, unless a text field is being filled in. */
@@ -70,6 +123,7 @@ Views.pos = {
     if (t && t.closest && t.closest('.modal')) return;
     if (t && t.id === 'pos-search' && String(t.value || '').trim()) return;
     if (t && t.closest && t.closest('#pos-ticket') && t.matches && t.matches('input, textarea') && t.id !== 'pos-amount') return;
+    if (window.matchMedia('(max-width: 991.98px)').matches && !document.getElementById('pos-ticket')?.classList.contains('open')) return;
     const bill = Cafe.current();
     if (!bill || bill.status !== 'Open' || !Cafe.itemsFor(bill.id).length || !(Cafe.due(bill) > 0)) return;
     e.preventDefault();
@@ -91,19 +145,40 @@ Views.pos = {
     const open = e.target.closest('[data-open-ticket]');
     const print = e.target.closest('[data-print]');
     const resume = e.target.closest('[data-new]');
+    const clear = e.target.closest('[data-clear-search]');
     try {
+      if (clear) {
+        this.q = '';
+        const input = document.getElementById('pos-search');
+        if (input) { input.value = ''; input.focus(); }
+        clear.classList.add('d-none');
+        this.paintGrid();
+        const grid = document.getElementById('pos-grid');
+        if (grid) grid.scrollTop = 0;
+        return;
+      }
       if (add) {
         if (this.adding) return;
         this.adding = true;
+        const menuItemId = add.dataset.add;
         try {
-          await Cafe.addItem(add.dataset.add);
-          this.openTicket();
+          await Cafe.addItem(menuItemId);
+          if (document.activeElement && document.activeElement.id === 'pos-search') document.activeElement.blur();
+          this.nudgeAdded(menuItemId);
         } finally {
           this.adding = false;
         }
         return;
       }
-      if (cat) { this.category = cat.dataset.cat; this.paintCats(); this.paintGrid(); return; }
+      if (cat) {
+        this.category = cat.dataset.cat;
+        this.paintCats();
+        this.paintGrid();
+        const grid = document.getElementById('pos-grid');
+        if (grid) grid.scrollTop = 0;
+        document.getElementById('pos-cats')?.querySelector('.cat-chip.active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+        return;
+      }
       if (dec) { const line = Store.get('BillItems', dec.dataset.dec); if (line) await Cafe.setQty(line.id, Number(line.qty) - 1); return; }
       if (inc) { const line = Store.get('BillItems', inc.dataset.inc); if (line) await Cafe.setQty(line.id, Number(line.qty) + 1); return; }
       if (note) { await this.editNote(note.dataset.note); return; }
@@ -183,6 +258,7 @@ Views.pos = {
   paintGrid() {
     const box = document.getElementById('pos-grid');
     if (!box) return;
+    const top = box.scrollTop;
     const q = this.q.trim().toLowerCase();
     const activeCats = new Set(Cafe.categories().map(c => c.id));
     const items = Cafe.menuItems().filter(i => {
@@ -204,6 +280,7 @@ Views.pos = {
         <span class="item-name">${Cafe.dietMark(i.diet)}<span>${U.esc(i.name)}</span></span>
         <span class="item-price">${U.inr(i.price)}</span>
       </button>`).join('');
+    box.scrollTop = top;
   },
 
   paintTicket() {
@@ -242,39 +319,51 @@ Views.pos = {
 
   ticketShell(bill) {
     return `
-      <div class="ticket-head">
-        <div>
-          <div class="ticket-no" id="pos-no"></div>
-          <div class="text-muted small" id="pos-when"></div>
+      <div class="ticket-sheet">
+        <div class="ticket-handle">
+          <div class="ticket-grab" aria-hidden="true"></div>
+          <div class="ticket-head">
+            <div class="min-w-0">
+              <div class="ticket-no" id="pos-no"></div>
+              <div class="text-muted small text-truncate" id="pos-when"></div>
+            </div>
+            <div class="ticket-head-actions">
+              <button type="button" class="btn btn-sm btn-outline-danger" data-discard>Discard</button>
+              <button type="button" class="btn btn-sm btn-icon btn-outline-secondary d-lg-none" data-close-ticket aria-label="Close bill"><i class="bx bx-x"></i></button>
+            </div>
+          </div>
         </div>
-        <button type="button" class="btn btn-sm btn-icon btn-outline-secondary d-lg-none" data-close-ticket aria-label="Close"><i class="bx bx-x"></i></button>
-        <button type="button" class="btn btn-sm btn-outline-danger" data-discard>Discard</button>
-      </div>
-      <div class="service-row" id="pos-service">
-        ${Cafe.SERVICES.map(s => `<button type="button" data-service="${s}">${s}</button>`).join('')}
-      </div>
-      <input class="form-control form-control-sm mb-2" id="pos-table" placeholder="Table" maxlength="20" autocomplete="off">
-      <div id="pos-lines"></div>
-      <div class="discount-row">
-        <label for="pos-discount">Discount ₹</label>
-        <input id="pos-discount" inputmode="decimal" autocomplete="off">
-      </div>
-      <div id="pos-totals"></div>
-      <details class="ticket-customer">
-        <summary>Customer</summary>
-        <input class="form-control form-control-sm mb-2" id="pos-name" placeholder="Name" maxlength="60" autocomplete="off">
-        <input class="form-control form-control-sm" id="pos-phone" placeholder="Phone" inputmode="numeric" maxlength="10" autocomplete="off">
-      </details>
-      <div id="pos-payments"></div>
-      <div class="pay-box" id="pos-pay">
-        <div class="mode-row">
-          ${Cafe.PAY_MODES.map(m => `<button type="button" data-mode="${m}">${m}</button>`).join('')}
+        <div class="ticket-scroll" id="pos-ticket-scroll">
+          <div class="service-row" id="pos-service">
+            ${Cafe.SERVICES.map(s => `<button type="button" data-service="${s}">${s}</button>`).join('')}
+          </div>
+          <input class="form-control form-control-sm mb-2" id="pos-table" placeholder="Table" maxlength="20" autocomplete="off" enterkeyhint="done">
+          <div id="pos-lines"></div>
+          <div class="discount-row">
+            <label for="pos-discount">Discount ₹</label>
+            <input id="pos-discount" inputmode="decimal" autocomplete="off" enterkeyhint="done">
+          </div>
+          <div id="pos-totals"></div>
+          <details class="ticket-customer">
+            <summary>Customer</summary>
+            <input class="form-control form-control-sm mb-2" id="pos-name" placeholder="Name" maxlength="60" autocomplete="off" enterkeyhint="done">
+            <input class="form-control form-control-sm" id="pos-phone" placeholder="Phone" inputmode="numeric" maxlength="10" autocomplete="off" enterkeyhint="done">
+          </details>
+          <div id="pos-payments"></div>
         </div>
-        <label class="form-label small mb-1" for="pos-amount">Amount</label>
-        <input class="form-control" id="pos-amount" inputmode="decimal" autocomplete="off">
-        <div class="quick-cash" id="pos-quick"></div>
-        <div class="small text-muted" id="pos-change"></div>
-        <button type="button" class="btn btn-primary w-100" data-take>Take payment</button>
+        <div class="pay-box" id="pos-pay">
+          <div class="mode-row">
+            ${Cafe.PAY_MODES.map(m => `<button type="button" data-mode="${m}">${m}</button>`).join('')}
+          </div>
+          <div class="pay-amount-row">
+            <label class="form-label mb-0" for="pos-amount">Amount</label>
+            <div class="pay-due" id="pos-due-line"></div>
+          </div>
+          <input class="form-control" id="pos-amount" inputmode="decimal" autocomplete="off" enterkeyhint="done">
+          <div class="quick-cash" id="pos-quick"></div>
+          <div class="small text-muted" id="pos-change"></div>
+          <button type="button" class="btn btn-primary w-100" data-take>Take payment</button>
+        </div>
       </div>`;
   },
 
@@ -292,6 +381,19 @@ Views.pos = {
     phone?.addEventListener('change', () => save({ customer_phone: phone.value }));
     discount?.addEventListener('change', () => save({ discount: discount.value }));
     document.querySelector('[data-close-ticket]')?.addEventListener('click', () => this.closeTicket());
+    const handle = document.querySelector('.ticket-handle');
+    if (handle) {
+      let startY = 0;
+      handle.addEventListener('touchstart', e => { startY = e.touches[0].clientY; }, { passive: true });
+      handle.addEventListener('touchend', e => {
+        if (e.changedTouches[0].clientY - startY > 72) this.closeTicket();
+      });
+    }
+    document.getElementById('pos-ticket-scroll')?.addEventListener('focusin', e => {
+      const field = e.target;
+      if (!field || !field.scrollIntoView) return;
+      window.setTimeout(() => field.scrollIntoView({ block: 'center' }), 80);
+    });
   },
 
   fillMeta(bill) {
@@ -368,6 +470,11 @@ Views.pos = {
       const printing = Cafe.receiptPrefs().customer || Cafe.receiptPrefs().counter;
       take.textContent = owing > 0 ? `${printing ? 'Take & print' : 'Take'} ${U.inr(applied || owing)}` : 'Paid';
     }
+    const dueLine = document.getElementById('pos-due-line');
+    if (dueLine) {
+      const partial = Cafe.paidSum(bill.id) > 0 && owing > 0;
+      dueLine.innerHTML = `<span>${partial ? 'Balance' : 'Total'}</span><strong>${U.inr(partial ? owing : bill.total)}</strong>`;
+    }
     const totals = document.getElementById('pos-totals');
     if (totals) {
       const lines = Cafe.itemsFor(bill.id);
@@ -395,12 +502,24 @@ Views.pos = {
     const bar = document.getElementById('pos-bar');
     if (!bar) return;
     const bill = Cafe.current();
-    bar.classList.toggle('d-none', !bill);
-    if (!bill) return;
+    if (!bill) {
+      const paid = this.lastPaid();
+      bar.classList.toggle('d-none', !paid);
+      if (!paid) return;
+      bar.innerHTML = `
+        <div class="pos-bar-sum">
+          <span>${U.esc(paid.bill_no)} paid</span>
+          <strong>${U.inr(paid.total)}</strong>
+        </div>
+        <button type="button" class="pos-bar-icon" data-print="${U.esc(paid.id)}" aria-label="Print receipt"><i class="bx bx-printer"></i></button>
+        <button type="button" class="btn btn-primary" data-new>New</button>`;
+      return;
+    }
+    bar.classList.remove('d-none');
     const n = Cafe.itemsFor(bill.id).reduce((s, l) => s + (Number(l.qty) || 0), 0);
     bar.innerHTML = `
       <button type="button" class="pos-bar-sum" data-open-ticket>
-        <span>${Cafe.qtyLabel(n)} item${n === 1 ? '' : 's'}</span>
+        <span><span class="pos-bar-qty">${Cafe.qtyLabel(n)}</span>${n === 1 ? 'item' : 'items'}</span>
         <strong>${U.inr(bill.total)}</strong>
       </button>
       <button type="button" class="btn btn-primary" data-open-ticket>Bill</button>`;

@@ -86,6 +86,7 @@ const UI = (() => {
   }
 
   function route() {
+    document.body.classList.remove('pos-sheet-open');
     const { name, params } = parseHash();
     const view = Views[name] || Views.notfound;
     current = { name, params, view };
