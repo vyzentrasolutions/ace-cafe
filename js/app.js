@@ -48,6 +48,7 @@ const App = (() => {
     showApp();
     UI.showSkeleton();
     await Store.load();
+    await Cafe.clearTrialBills();
     await openTill();
     UI.renderSyncStatus(Sync.status());
   }
@@ -70,6 +71,7 @@ const App = (() => {
       UI.showSkeleton();
       await Store.load();
       await Sync.initial(data);
+      await Cafe.clearTrialBills();
       await openTill();
       Sync.start();
     } catch (ex) {
@@ -145,13 +147,14 @@ const App = (() => {
     }
     showApp();
     await Store.load();
-    await Cafe.closeCoveredBills();
     const local = localStorage.getItem('ace_local') === '1';
     const empty = Store.TABLES.every(t => !Store.list(t).length);
     if (!local && empty) {
       UI.showSkeleton();
       await Sync.initial();
     }
+    await Cafe.clearTrialBills();
+    await Cafe.closeCoveredBills();
     await openTill();
     if (local) {
       UI.renderSyncStatus({ state: 'local', message: 'Saved on this device until a Google Sheet is connected.', pending: Store.pendingCount() });

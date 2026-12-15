@@ -136,7 +136,7 @@ const VALIDATORS = {
     }
     if (!/^[A-Z0-9]{1,6}-\d{1,6}$/.test(String(row.bill_no))) throw invalid_('Bill number is not valid');
     const clash = tableCtx_(ctx, 'Bills').rows.some(function (b) {
-      return b.id !== row.id && String(b.bill_no) === String(row.bill_no);
+      return b.id !== row.id && !b.is_deleted && String(b.bill_no) === String(row.bill_no);
     });
     if (clash) throw invalid_('Bill number ' + row.bill_no + ' is already used');
     if (!row.service) row.service = 'Dine-in';
@@ -340,6 +340,30 @@ function paidForOrder_(ctx, orderId) {
 
 // ───────────────────────────── HTTP entry points ─────────────────────────────
 
+/** Marks every trial bill, its lines, its payments and day-close snapshots removed. */
+function wipeTrials_(user) {
+  const now = nowIso_();
+  const tables = ['Bills', 'BillItems', 'BillPayments', 'DayCloses'];
+  tables.forEach(function (table) {
+    const t = readTable_(table, true);
+    t.rows.forEach(function (row, idx) {
+      if (row.is_deleted) return;
+      row.is_deleted = true;
+      row.updated_at = now;
+      row.updated_by = user;
+      t.updatedIdx[idx] = true;
+      t.dirty = true;
+    });
+    if (t.dirty) writeTable_(t);
+  });
+  SpreadsheetApp.flush();
+  const mods = {};
+  tables.forEach(function (name) { mods['mod_' + name] = now; });
+  PropertiesService.getScriptProperties().setProperties(mods);
+  Object.assign(props_(), mods);
+  return { ok: true, serverTime: now };
+}
+
 function doGet() {
   return json_({
     ok: true,
@@ -375,6 +399,7 @@ function doPost(e) {
         if (req.since) res.sync = sync_(req.since, ctx);
         return json_(res);
       }
+      case 'wipeTrials': return json_(wipeTrials_(user));
       case 'getPrivate': return json_(getPrivate_(req.table, req.id));
       default:           return json_({ ok: false, code: 'BAD_REQUEST', message: 'Unknown action: ' + req.action });
     }

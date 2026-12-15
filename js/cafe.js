@@ -117,6 +117,7 @@ const Cafe = (() => {
     const re = new RegExp('^' + code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '-(\\d+)$');
     let max = Number(localStorage.getItem('ace_seq_' + code) || 0);
     Store.list('Bills', { includeDeleted: true }).forEach(b => {
+      if (b.is_deleted === true || b.is_deleted === 'TRUE') return;
       const m = String(b.bill_no || '').match(re);
       if (m) max = Math.max(max, Number(m[1]));
     });
@@ -434,6 +435,41 @@ const Cafe = (() => {
     const kind = diet === 'nonveg' || diet === 'egg' ? diet : 'veg';
     const label = kind === 'nonveg' ? 'Non-veg' : kind === 'egg' ? 'Egg' : 'Veg';
     return `<span class="diet-mark diet-${kind}" title="${label}" aria-label="${label}"></span>`;
+  }
+
+  const TRIAL_TABLES = ['Bills', 'BillItems', 'BillPayments', 'DayCloses'];
+
+  /**
+   * Trial bills leave this till immediately. The sheet drops them too once
+   * its script has the wipe action; until then a reload cannot bring them back.
+   */
+  async function clearTrialBills() {
+    if (Store.settings().trials_cleared !== '1') {
+      const keys = [];
+      TRIAL_TABLES.forEach(t => {
+        Store.list(t, { includeDeleted: true }).forEach(row => {
+          if (row.is_deleted === true || row.is_deleted === 'TRUE') return;
+          keys.push(t + ':' + row.id);
+        });
+      });
+      localStorage.setItem('ace_trial_ids', JSON.stringify(keys));
+      await Store.bury(keys);
+      sessionStorage.removeItem('ace_bill');
+      await Store.save('Settings', { id: 'trials_cleared', key: 'trials_cleared', value: '1' });
+    }
+    if (Store.settings().trials_on_sheet === '1') return;
+    if (localStorage.getItem('ace_local') === '1' || !Api.url() || !Auth.isLoggedIn()) return;
+    try {
+      await Api.call('wipeTrials');
+      Object.keys(localStorage).forEach(key => {
+        if (key.startsWith('ace_seq_')) localStorage.removeItem(key);
+      });
+      await Store.save('Settings', { id: 'trials_on_sheet', key: 'trials_on_sheet', value: '1' });
+    } catch (err) {
+      if (sessionStorage.getItem('ace_wipe_note') || !window.UI) return;
+      sessionStorage.setItem('ace_wipe_note', '1');
+      UI.toast('Trial bills are off this till. Update the sheet script so they leave the Google Sheet too.', 'warning');
+    }
   }
 
   async function ensureSetup() {
@@ -857,7 +893,7 @@ const Cafe = (() => {
     isOn, taxPercent, deviceCode, setDeviceCode, nextBillNo,
     categories, menuItems, itemsFor, paymentsFor, paidSum, priceOf, due,
     current, resume, addItem, setQty, setNote, updateBill, discard, isCovered, closeCoveredBills, dietMark,
-    takePayment, voidPayment, voidBill, dayBills, dayFigures, ensureSetup,
+    takePayment, voidPayment, voidBill, dayBills, dayFigures, clearTrialBills, ensureSetup,
     qtyLabel, receiptPrefs, printerApp, forgetPrinter, printBill
   };
 })();

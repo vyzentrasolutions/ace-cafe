@@ -114,6 +114,35 @@ const Store = (() => {
     return save(t, { id, is_deleted: true });
   }
 
+  /** Hides rows on this device without sending an edit the sheet would reject. */
+  async function bury(keys) {
+    const writes = [];
+    const tables = new Set();
+    keys.forEach(key => {
+      const cut = key.indexOf(':');
+      if (cut < 0) return;
+      const t = key.slice(0, cut);
+      const id = key.slice(cut + 1);
+      const row = data[t] && data[t].get(id);
+      if (!row || isDeleted(row)) return;
+      row.is_deleted = true;
+      writes.push([t, row]);
+      tables.add(t);
+    });
+    if (writes.length) await DB.putRows(writes);
+    tables.forEach(emit);
+  }
+
+  function trialBuried(t, id) {
+    if (settings().trials_cleared !== '1') return false;
+    try {
+      const ids = JSON.parse(localStorage.getItem('ace_trial_ids') || '[]');
+      return Array.isArray(ids) && ids.includes(t + ':' + id);
+    } catch (err) {
+      return false;
+    }
+  }
+
   const strip = op => { const { inflight, ...rest } = op; return rest; };
 
   function takeOutbox(n) {
@@ -162,12 +191,13 @@ const Store = (() => {
         const local = data[t].get(srv.id);
         const patch = pendingPatch(t, srv.id);
         let row = { ...srv, ...(patch || {}), _srv: srv.updated_at, _pending: !!patch };
+        if (trialBuried(t, srv.id)) row.is_deleted = true;
         if (t === 'Bills' && row.status === 'Paid') paidRepairs.delete(srv.id);
         if (t === 'MenuItems' && local && local.diet && !row.diet) row.diet = local.diet;
         const total = Math.max(Number(row.total) || 0, Number(local && local.total) || 0);
         // A slow save can echo the earlier Open row after the till has taken
         // the money. Keep it paid here, or the next ticket leaves it stuck Open.
-        if (t === 'Bills' && row.status !== 'Paid' && row.status !== 'Void' && billSettled(srv.id, total)) {
+        if (!row.is_deleted && t === 'Bills' && row.status !== 'Paid' && row.status !== 'Void' && billSettled(srv.id, total)) {
           row = { ...row, status: 'Paid', total, closed_at: row.closed_at || new Date().toISOString(), _pending: true };
           if (!incomingPaid.has(srv.id) && !hasPaidOp(srv.id) && (paidRepairs.get(srv.id) || 0) < 1) repair.push(row);
         }
@@ -203,7 +233,7 @@ const Store = (() => {
   }
 
   return {
-    TABLES, load, list, get, save, saveMany, remove, settings, reset,
+    TABLES, load, list, get, save, saveMany, remove, bury, settings, reset,
     takeOutbox, releaseOutbox, finishOps, applyServerTables, discard,
     pendingCount: () => outbox.length,
     hasPending: () => outbox.length > 0,
