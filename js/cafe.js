@@ -735,12 +735,29 @@ const Cafe = (() => {
       clickHref('intent://base64,' + b64 + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end');
       return;
     }
-    // No host on this intent. A host makes Android open Thermer's home screen
-    // and drop the bill. This is the same handoff as the share list, aimed at
-    // Thermer only, so the receipt is what arrives.
-    if (window.UI) UI.toast('Printing');
-    window.location.href = 'intent:#Intent;action=android.intent.action.SEND;type=text/plain;package=mate.bluetoothprint;S.android.intent.extra.TEXT='
-      + encodeURIComponent(markup) + ';end';
+    // A package-targeted intent that Thermer does not claim makes Chrome open
+    // the Play Store page. The print link carries the receipt and names no package.
+    const entries = markup.split('\n').map(line => {
+      const tag = line.match(/^<([01])([012])([0-4])>(.*)$/);
+      return {
+        type: 0,
+        content: tag ? (tag[4].length ? tag[4] : ' ') : line,
+        bold: tag ? Number(tag[1]) : 0,
+        align: tag ? Number(tag[2]) : 0,
+        format: tag ? Number(tag[3]) : 0
+      };
+    }).filter(entry => entry.content.length);
+    const data = encodeURIComponent(JSON.stringify(entries));
+    window.location.href = 'thermer://?data=' + data;
+    setTimeout(() => {
+      if (document.visibilityState !== 'visible') return;
+      window.location.href = 'my.bluetoothprint.scheme://' + data;
+      setTimeout(() => {
+        if (document.visibilityState !== 'visible' || !navigator.share) return;
+        if (window.UI) UI.toast('Choose Thermer');
+        navigator.share({ title: 'Ace Café bill', text: plainSlip(markup) }).catch(() => {});
+      }, 700);
+    }, 700);
   }
 
   return {
