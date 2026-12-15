@@ -641,29 +641,28 @@ const Cafe = (() => {
       frame.setAttribute('aria-hidden', 'true');
       document.body.appendChild(frame);
     }
-    frame.style.cssText = 'position:fixed;width:58mm;height:auto;border:0;left:-80mm;top:0';
+    frame.style.cssText = 'position:fixed;width:58mm;height:1200px;border:0;left:0;top:0;opacity:0;pointer-events:none';
     const doc = frame.contentDocument;
-    const write = (page, heightMm) => {
-      doc.open();
-      doc.write(html.replace(receiptCss('58mm auto'), receiptCss(page, heightMm)));
-      doc.close();
-    };
-    write('58mm auto');
+    doc.open();
+    doc.write(html);
+    doc.close();
     setTimeout(() => {
-      const slips = doc.querySelectorAll('.slip');
-      let px = 0;
-      if (slips.length) {
-        const top = slips[0].getBoundingClientRect().top;
-        const bottom = slips[slips.length - 1].getBoundingClientRect().bottom;
-        px = Math.ceil(bottom - top);
-      }
-      const mm = px > 0 ? Math.max(28, Math.ceil(px * 25.4 / 96) + 4) : 0;
-      if (mm) write('58mm ' + mm + 'mm', mm);
-      setTimeout(() => {
-        frame.contentWindow.focus();
-        frame.contentWindow.print();
-      }, 80);
-    }, 80);
+      try {
+        const live = frame.contentDocument;
+        const nodes = live.querySelectorAll('.slip');
+        let px = 0;
+        if (nodes.length) {
+          const top = nodes[0].getBoundingClientRect().top;
+          const bottom = nodes[nodes.length - 1].getBoundingClientRect().bottom;
+          px = Math.ceil(bottom - top);
+        }
+        const mm = px > 0 ? Math.max(28, Math.ceil(px * 25.4 / 96) + 4) : 0;
+        const style = live.getElementById('receipt-css');
+        if (style && mm) style.textContent = receiptCss('58mm ' + mm + 'mm', mm);
+      } catch (err) { /* still open the print window */ }
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    }, 60);
     return true;
   }
 
