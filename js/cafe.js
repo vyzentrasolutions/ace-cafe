@@ -620,12 +620,14 @@ const Cafe = (() => {
     };
   }
 
-  function billMeta(bill) {
-    const bits = [];
-    if (bill.service) bits.push(bill.service);
-    if (bill.table_no) bits.push('Table ' + bill.table_no);
-    if (bill.customer_name) bits.push(bill.customer_name);
-    return bits.join(' · ');
+  function billHead(bill) {
+    const lines = ['Bill ' + (bill.bill_no || '')];
+    const when = U.fmtDateTime(bill.closed_at || bill.opened_at);
+    if (when) lines.push(when);
+    if (bill.service) lines.push(bill.service);
+    if (bill.table_no) lines.push('Table ' + bill.table_no);
+    if (bill.customer_name) lines.push(bill.customer_name);
+    return lines;
   }
 
   function tokenBlock(bill) {
@@ -649,13 +651,15 @@ const Cafe = (() => {
     .center { text-align: center; } .muted { font-size: 10px; }
     .addr { text-align: center; font-weight: 800; font-size: 12px; white-space: pre-wrap; }
     .rule { border-top: 1px dashed #000; margin: 4px 0; }
-    .row, .line { display: flex; justify-content: space-between; gap: 4px; font-size: 11px; }
+    .row, .line { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; font-size: 11px; }
     .line b { font-weight: 600; } .grow { flex: 1; min-width: 0; }
     .ticket { display: flex; align-items: baseline; gap: 4px; font-size: 12px; }
     .qty { min-width: 2.2em; font-size: 13px; font-weight: 700; } .note { font-size: 10px; }
-    .amt { min-width: 36px; text-align: right; white-space: nowrap; }
+    .num { white-space: nowrap; text-align: right; min-width: 1.6em; }
+    .amt { min-width: 4.2em; text-align: right; white-space: nowrap; }
+    .right { text-align: right; }
     .total { font-size: 13px; font-weight: 700; }
-    .token { text-align: right; font-size: 26px; font-weight: 800; letter-spacing: 0.04em; margin: 2px 0 4px; }
+    .token { text-align: center; font-size: 26px; font-weight: 800; letter-spacing: 0.04em; margin: 2px 0 4px; }
     .foot { text-align: center; margin-top: 6px; font-size: 10px; }
   `;
   }
@@ -663,12 +667,11 @@ const Cafe = (() => {
   function customerSlip(bill, s, lines, pays) {
     const name = s.company_name || APP_CONFIG.companyName;
     const taxLine = Number(bill.tax) > 0
-      ? `<div class="row"><span>Includes GST ${U.esc(bill.tax_percent)}%</span><span>${U.esc(U.money(bill.tax))}</span></div>`
+      ? `<div class="right">Includes GST ${U.esc(bill.tax_percent)}% ${U.esc(U.money(bill.tax))}</div>`
       : '';
     const discount = Number(bill.discount) > 0
-      ? `<div class="row"><span>Discount</span><span>- ${U.esc(U.money(bill.discount))}</span></div>`
+      ? `<div class="right">Discount - ${U.esc(U.money(bill.discount))}</div>`
       : '';
-    const meta = billMeta(bill);
     return `
       <h1>${U.esc(String(name).toUpperCase())}</h1>
       ${s.address ? `<div class="addr">${U.esc(s.address)}</div>` : ''}
@@ -676,27 +679,24 @@ const Cafe = (() => {
       ${s.gstin ? `<div class="center muted">GSTIN ${U.esc(s.gstin)}</div>` : ''}
       <div class="rule"></div>
       ${tokenBlock(bill)}
-      <div class="row"><span>Bill ${U.esc(bill.bill_no || '')}</span><span>${U.esc(U.fmtDateTime(bill.closed_at || bill.opened_at))}</span></div>
-      ${meta ? `<div class="muted">${U.esc(meta)}</div>` : ''}
+      ${billHead(bill).map(line => `<div>${U.esc(line)}</div>`).join('')}
       <div class="rule"></div>
-      ${lines.map(l => `<div class="line"><span class="grow"><b>${U.esc(l.item_name)}</b>${l.note ? `<div class="note">${U.esc(l.note)}</div>` : ''}</span><span>${qtyLabel(l.qty)} × ${U.esc(U.money(l.rate))}</span><span class="amt">${U.esc(U.money(l.amount))}</span></div>`).join('')}
+      ${lines.map(l => `<div class="line"><span class="grow"><b>${qtyLabel(l.qty)} × ${U.esc(l.item_name)}</b>${l.note ? `<div class="note">${U.esc(l.note)}</div>` : ''}</span><span class="amt">${U.esc(U.money(l.amount))}</span></div>`).join('')}
       <div class="rule"></div>
       ${discount}
       ${taxLine}
-      <div class="row total"><span>Total</span><span>₹ ${U.esc(U.money(bill.total))}</span></div>
-      ${pays.map(p => `<div class="row"><span>${U.esc(p.mode)}</span><span>${U.esc(U.money(p.amount))}</span></div>`).join('')}
+      <div class="right total">Total ₹ ${U.esc(U.money(bill.total))}</div>
+      ${pays.map(p => `<div class="right">${U.esc(p.mode)} ${U.esc(U.money(p.amount))}</div>`).join('')}
       ${bill.status === 'Void' ? `<div class="center"><b>VOID</b> — ${U.esc(bill.void_reason || '')}</div>` : ''}
       <div class="foot">${U.esc(s.receipt_footer || 'Thank you. Visit again.')}${s.upi_id ? `<div>UPI ${U.esc(s.upi_id)}</div>` : ''}</div>`;
   }
 
   function counterSlip(bill, lines) {
-    const meta = billMeta(bill);
     return `
       <div class="rule"></div>
       <div class="kicker">COUNTER</div>
       ${tokenBlock(bill)}
-      <div class="row"><span>Bill ${U.esc(bill.bill_no || '')}</span><span>${U.esc(U.fmtDateTime(bill.closed_at || bill.opened_at))}</span></div>
-      ${meta ? `<div class="muted">${U.esc(meta)}</div>` : ''}
+      ${billHead(bill).map(line => `<div>${U.esc(line)}</div>`).join('')}
       <div class="rule"></div>
       ${lines.map(l => `<div class="ticket"><span class="qty">${qtyLabel(l.qty)} ×</span><span class="grow"><b>${U.esc(l.item_name)}</b>${l.note ? `<div class="note">${U.esc(l.note)}</div>` : ''}</span></div>`).join('')}
       ${bill.status === 'Void' ? `<div class="rule"></div><div class="center"><b>VOID</b> — ${U.esc(bill.void_reason || '')}</div>` : ''}`;
@@ -777,12 +777,37 @@ const Cafe = (() => {
       .trim();
   }
 
-  function slipPair(left, right) {
-    left = slipText(left);
+  /** Wrap only the left text. The right text stays on the last line, at the right edge. */
+  function slipWrap(text, width) {
+    width = Math.max(1, width);
+    const words = slipText(text).split(' ').filter(Boolean);
+    const lines = [];
+    let cur = '';
+    words.forEach(word => {
+      let rest = word;
+      while (rest.length > width) {
+        if (cur) { lines.push(cur); cur = ''; }
+        lines.push(rest.slice(0, width));
+        rest = rest.slice(width);
+      }
+      if (!rest) return;
+      if (!cur) cur = rest;
+      else if (cur.length + 1 + rest.length <= width) cur += ' ' + rest;
+      else { lines.push(cur); cur = rest; }
+    });
+    if (cur) lines.push(cur);
+    return lines.length ? lines : [''];
+  }
+
+  function slipColumns(left, right) {
     right = slipText(right);
-    if (!right) return left;
-    if (left.length + 1 + right.length <= SLIP_COLS) return left + ' '.repeat(SLIP_COLS - left.length - right.length) + right;
-    return left + '\n' + right.padStart(SLIP_COLS);
+    if (!right) return slipWrap(left, SLIP_COLS).join('\n');
+    const width = Math.max(1, SLIP_COLS - right.length - 1);
+    const lines = slipWrap(left, width);
+    const last = lines[lines.length - 1];
+    const gap = SLIP_COLS - last.length - right.length;
+    lines[lines.length - 1] = last + ' '.repeat(Math.max(1, gap)) + right;
+    return lines.join('\n');
   }
 
   function slipTag(text, bold, align, format) {
@@ -806,20 +831,18 @@ const Cafe = (() => {
     if (s.phone) add(slipText(s.phone), 0, 1, 4);
     if (s.gstin) add(slipText('GSTIN ' + s.gstin), 0, 1, 4);
     const token = tokenLabel(bill);
-    if (token) add('TOKEN ' + token, 1, 2, 2);
-    add(slipPair('Bill ' + (bill.bill_no || ''), U.fmtDateTime(bill.closed_at || bill.opened_at)));
-    const meta = billMeta(bill);
-    if (meta) add(slipText(meta));
+    if (token) add('TOKEN ' + token, 1, 1, 2);
+    billHead(bill).forEach(line => add(line));
     add('-'.repeat(SLIP_COLS));
     lines.forEach(l => {
-      add(slipPair(qtyLabel(l.qty) + ' x ' + l.item_name, U.money(l.amount)));
+      add(slipColumns(qtyLabel(l.qty) + ' x ' + l.item_name, U.money(l.amount)));
       if (l.note) add('  ' + slipText(l.note), 0, 0, 4);
     });
     add('-'.repeat(SLIP_COLS));
-    if (Number(bill.discount) > 0) add(slipPair('Discount', '-' + U.money(bill.discount)));
-    if (Number(bill.tax) > 0) add(slipPair('Includes GST ' + bill.tax_percent + '%', U.money(bill.tax)), 0, 0, 4);
-    add(slipPair('Total', 'Rs ' + U.money(bill.total)), 1);
-    pays.forEach(p => add(slipPair(p.mode, U.money(p.amount))));
+    if (Number(bill.discount) > 0) add('Discount - ' + U.money(bill.discount), 0, 2);
+    if (Number(bill.tax) > 0) add('Includes GST ' + bill.tax_percent + '% ' + U.money(bill.tax), 0, 2);
+    add('Total Rs ' + U.money(bill.total), 1, 2);
+    pays.forEach(p => add(slipText(p.mode) + ' ' + U.money(p.amount), 0, 2));
     if (bill.status === 'Void') add(slipText('VOID' + (bill.void_reason ? ' - ' + bill.void_reason : '')), 1, 1);
     add(slipText(s.receipt_footer || 'Thank you. Visit again.'), 0, 1);
     if (s.upi_id) add(slipText('UPI ' + s.upi_id), 0, 1, 4);
@@ -835,10 +858,8 @@ const Cafe = (() => {
     add('-'.repeat(SLIP_COLS));
     add('COUNTER', 1, 1, 1);
     const token = tokenLabel(bill);
-    if (token) add('TOKEN ' + token, 1, 2, 2);
-    add(slipPair('Bill ' + (bill.bill_no || ''), U.fmtDateTime(bill.closed_at || bill.opened_at)));
-    const meta = billMeta(bill);
-    if (meta) add(slipText(meta));
+    if (token) add('TOKEN ' + token, 1, 1, 2);
+    billHead(bill).forEach(line => add(line));
     add('-'.repeat(SLIP_COLS));
     lines.forEach(l => {
       add(slipText(qtyLabel(l.qty) + ' x ' + l.item_name));
@@ -851,10 +872,10 @@ const Cafe = (() => {
   function sessionSlip(report, s) {
     const name = s.company_name || APP_CONFIG.companyName;
     const rows = report.lines.length
-      ? report.lines.map(l => `<div class="line"><span class="grow"><b>${U.esc(l.name)}</b></span><span>${qtyLabel(l.qty)} × ${U.esc(U.money(l.rate))}</span><span class="amt">${U.esc(U.money(l.amount))}</span></div>`).join('')
+      ? report.lines.map(l => `<div class="line"><span class="grow"><b>${U.esc(l.name)}</b></span><span class="num">${qtyLabel(l.qty)}</span><span class="amt">${U.esc(U.money(l.rate))}</span></div>`).join('')
       : '<div class="center muted">Nothing sold</div>';
     const discount = report.discount > 0
-      ? `<div class="row"><span>Items</span><span>${U.esc(U.money(report.gross))}</span></div><div class="row"><span>Discount</span><span>- ${U.esc(U.money(report.discount))}</span></div>`
+      ? `<div class="right">Items ${U.esc(U.money(report.gross))}</div><div class="right">Discount - ${U.esc(U.money(report.discount))}</div>`
       : '';
     return `
       <h1>${U.esc(String(name).toUpperCase())}</h1>
@@ -866,7 +887,7 @@ const Cafe = (() => {
       ${rows}
       <div class="rule"></div>
       ${discount}
-      <div class="row total"><span>Total</span><span>₹ ${U.esc(U.money(report.taken))}</span></div>
+      <div class="right total">Total ₹ ${U.esc(U.money(report.taken))}</div>
       <div class="foot">${report.count} bill${report.count === 1 ? '' : 's'}</div>`;
   }
 
@@ -885,15 +906,14 @@ const Cafe = (() => {
     add('-'.repeat(SLIP_COLS));
     if (!report.lines.length) add('Nothing sold', 0, 1);
     report.lines.forEach(l => {
-      add(slipPair(qtyLabel(l.qty) + ' x ' + l.name, U.money(l.amount)));
-      add(slipText('  @ ' + U.money(l.rate)), 0, 0, 4);
+      add(slipColumns(l.name, qtyLabel(l.qty) + '  ' + U.money(l.rate)));
     });
     add('-'.repeat(SLIP_COLS));
     if (report.discount > 0) {
-      add(slipPair('Items', U.money(report.gross)));
-      add(slipPair('Discount', '-' + U.money(report.discount)));
+      add('Items ' + U.money(report.gross), 0, 2);
+      add('Discount - ' + U.money(report.discount), 0, 2);
     }
-    add(slipPair('Total', 'Rs ' + U.money(report.taken)), 1);
+    add('Total Rs ' + U.money(report.taken), 1, 2);
     add(report.count + (report.count === 1 ? ' bill' : ' bills'), 0, 1, 4);
     return out;
   }
@@ -1173,8 +1193,10 @@ const Cafe = (() => {
         format = Number(tagged[3]);
         text = tagged[4];
       }
-      text = slipText(text);
-      if (!text) return;
+      text = String(text || '')
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[<>]/g, '');
+      if (!text.trim()) return;
       let mode = bold ? 0x08 : 0x00;
       if (format === 1) mode |= 0x10;
       if (format === 2) mode |= 0x30;
