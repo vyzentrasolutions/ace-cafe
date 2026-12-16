@@ -1175,42 +1175,46 @@ const Cafe = (() => {
   }
 
   /**
-   * <bold align format> from the slip. format 1 is tall, 2 is large.
-   * Size and bold go through ESC ! (print mode). These printers treat the
-   * GS ! size command as a graphics header and then print nothing.
+   * These printers drop the whole bill if they see a size or bold command
+   * (ESC ! or GS !). Center and right are done with spaces, then the bytes
+   * are the same plain slip that was printing before: init, left, font A, text.
    */
   function escposFromTags(markup, tear) {
-    const bytes = [0x1b, 0x40, 0x1b, 0x61, 0x00, 0x1b, 0x21, 0x00];
+    const bytes = [0x1b, 0x40, 0x1b, 0x61, 0x00, 0x1b, 0x4d, 0x00];
     String(markup).split('\n').forEach(line => {
       const tagged = line.match(/^<(\d)(\d)(\d)>(.*)$/);
-      let bold = 0;
       let align = 0;
-      let format = 0;
       let text = line;
       if (tagged) {
-        bold = Number(tagged[1]);
         align = Number(tagged[2]);
-        format = Number(tagged[3]);
         text = tagged[4];
       }
       text = String(text || '')
         .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
         .replace(/[<>]/g, '');
       if (!text.trim()) return;
-      let mode = bold ? 0x08 : 0x00;
-      if (format === 1) mode |= 0x10;
-      if (format === 2) mode |= 0x30;
-      bytes.push(0x1b, 0x61, align > 2 ? 0 : align);
-      bytes.push(0x1b, 0x21, mode);
-      for (let i = 0; i < text.length; i++) {
-        const code = text.charCodeAt(i);
-        bytes.push(code > 31 && code < 127 ? code : 0x20);
+      if (align === 1 || align === 2) {
+        slipWrap(text, SLIP_COLS).forEach(part => {
+          const gap = SLIP_COLS - part.length;
+          const placed = gap > 0
+            ? (align === 1 ? ' '.repeat(Math.floor(gap / 2)) : ' '.repeat(gap)) + part
+            : part;
+          pushSlipLine(bytes, placed);
+        });
+        return;
       }
-      bytes.push(0x0a);
+      pushSlipLine(bytes, text);
     });
-    bytes.push(0x1b, 0x21, 0x00, 0x1b, 0x61, 0x00);
     bytes.push(0x1b, 0x64, tear ? 0x08 : 0x04);
     return new Uint8Array(bytes);
+  }
+
+  function pushSlipLine(bytes, text) {
+    for (let i = 0; i < text.length; i++) {
+      const code = text.charCodeAt(i);
+      bytes.push(code > 31 && code < 127 ? code : 0x20);
+    }
+    bytes.push(0x0a);
   }
 
   function escpos(text) {
