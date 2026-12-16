@@ -643,10 +643,11 @@ const Cafe = (() => {
     ${fitted}
     body { font-family: "Segoe UI", sans-serif; color: #000; width: 48mm; margin: 0 auto; }
     .slip { padding: 2mm 0 3mm; }
-    .slip.break { margin-top: 3mm; padding-top: 2mm; border-top: 1px dashed #000; }
-    h1 { font-size: 14px; letter-spacing: 0.06em; text-align: center; margin: 0 0 2px; }
-    .kicker { text-align: center; font-size: 12px; font-weight: 700; letter-spacing: 0.14em; margin: 0 0 2px; }
+    .slip.break { margin-top: 8mm; padding-top: 3mm; border-top: 1px dashed #000; }
+    h1 { font-size: 16px; font-weight: 800; letter-spacing: 0.06em; text-align: center; margin: 0 0 2px; }
+    .kicker { text-align: center; font-size: 14px; font-weight: 800; letter-spacing: 0.14em; margin: 0 0 2px; }
     .center { text-align: center; } .muted { font-size: 10px; }
+    .addr { text-align: center; font-weight: 800; font-size: 12px; white-space: pre-wrap; }
     .rule { border-top: 1px dashed #000; margin: 4px 0; }
     .row, .line { display: flex; justify-content: space-between; gap: 4px; font-size: 11px; }
     .line b { font-weight: 600; } .grow { flex: 1; min-width: 0; }
@@ -654,7 +655,7 @@ const Cafe = (() => {
     .qty { min-width: 2.2em; font-size: 13px; font-weight: 700; } .note { font-size: 10px; }
     .amt { min-width: 36px; text-align: right; white-space: nowrap; }
     .total { font-size: 13px; font-weight: 700; }
-    .token { text-align: center; font-size: 22px; font-weight: 800; letter-spacing: 0.04em; margin: 2px 0 4px; }
+    .token { text-align: right; font-size: 26px; font-weight: 800; letter-spacing: 0.04em; margin: 2px 0 4px; }
     .foot { text-align: center; margin-top: 6px; font-size: 10px; }
   `;
   }
@@ -670,7 +671,8 @@ const Cafe = (() => {
     const meta = billMeta(bill);
     return `
       <h1>${U.esc(String(name).toUpperCase())}</h1>
-      <div class="center muted">${[s.address, s.phone].filter(Boolean).map(U.esc).join('<br>')}</div>
+      ${s.address ? `<div class="addr">${U.esc(s.address)}</div>` : ''}
+      ${s.phone ? `<div class="center muted">${U.esc(s.phone)}</div>` : ''}
       ${s.gstin ? `<div class="center muted">GSTIN ${U.esc(s.gstin)}</div>` : ''}
       <div class="rule"></div>
       ${tokenBlock(bill)}
@@ -690,6 +692,7 @@ const Cafe = (() => {
   function counterSlip(bill, lines) {
     const meta = billMeta(bill);
     return `
+      <div class="rule"></div>
       <div class="kicker">COUNTER</div>
       ${tokenBlock(bill)}
       <div class="row"><span>Bill ${U.esc(bill.bill_no || '')}</span><span>${U.esc(U.fmtDateTime(bill.closed_at || bill.opened_at))}</span></div>
@@ -713,12 +716,11 @@ const Cafe = (() => {
     const lines = itemsFor(bill.id);
     const pays = paymentsFor(bill.id, { includeVoid: true }).filter(p => p.status !== 'Void');
     if (handsToThermer()) {
-      const parts = [];
-      if (prefs.customer) parts.push(customerTags(bill, s, lines, pays).join('\n'));
-      if (prefs.counter) parts.push(counterTags(bill, lines).join('\n'));
-      const markup = parts.join('\n' + blankTags(1) + '\n') + '\n' + blankTags(2);
+      const jobs = [];
+      if (prefs.customer) jobs.push(customerTags(bill, s, lines, pays).join('\n'));
+      if (prefs.counter) jobs.push(counterTags(bill, lines).join('\n'));
       if (printerApp() === 'ask' && window.UI) UI.toast('Choose the printer app');
-      handToPrinter(markup);
+      handToPrinter(jobs);
       return true;
     }
     const slips = [];
@@ -799,12 +801,12 @@ const Cafe = (() => {
       out.push(slipTag(clean, bold || 0, align || 0, format || 0));
     };
     const title = slipText(s.company_name || APP_CONFIG.companyName).toUpperCase();
-    add(title, 1, 1, 0);
-    if (s.address) add(slipText(s.address), 0, 1, 4);
+    add(title, 1, 1, 1);
+    if (s.address) add(slipText(s.address), 1, 1, 0);
     if (s.phone) add(slipText(s.phone), 0, 1, 4);
     if (s.gstin) add(slipText('GSTIN ' + s.gstin), 0, 1, 4);
     const token = tokenLabel(bill);
-    if (token) add('TOKEN ' + token, 1, 1, 0);
+    if (token) add('TOKEN ' + token, 1, 2, 2);
     add(slipPair('Bill ' + (bill.bill_no || ''), U.fmtDateTime(bill.closed_at || bill.opened_at)));
     const meta = billMeta(bill);
     if (meta) add(slipText(meta));
@@ -830,9 +832,10 @@ const Cafe = (() => {
       if (!slipText(text)) return;
       out.push(slipTag(text, bold || 0, align || 0, format || 0));
     };
-    add('COUNTER', 1, 1, 0);
+    add('-'.repeat(SLIP_COLS));
+    add('COUNTER', 1, 1, 1);
     const token = tokenLabel(bill);
-    if (token) add('TOKEN ' + token, 1, 1, 0);
+    if (token) add('TOKEN ' + token, 1, 2, 2);
     add(slipPair('Bill ' + (bill.bill_no || ''), U.fmtDateTime(bill.closed_at || bill.opened_at)));
     const meta = billMeta(bill);
     if (meta) add(slipText(meta));
@@ -933,40 +936,52 @@ const Cafe = (() => {
     link.remove();
   }
 
+  /**
+   * One string is one slip. An array is the customer bill, then the counter
+   * slip: the phone feeds a gap, waits so the first slip can be torn off,
+   * then prints the second.
+   */
   async function handToPrinter(markup) {
+    const jobs = (Array.isArray(markup) ? markup : [markup]).filter(Boolean);
+    if (!jobs.length) return;
     const app = printerApp();
-    if (app === 'ask') {
-      const text = plainSlip(markup);
-      if (navigator.share) {
-        try {
-          await navigator.share({ title: 'Ace Café bill', text });
-          return;
-        } catch (err) {
-          if (err && err.name === 'AbortError') return;
+    if (app === 'ask' || app === 'rawbt') {
+      const text = jobs.map(plainSlip).join('\n' + '-'.repeat(SLIP_COLS) + '\n\n');
+      if (app === 'ask') {
+        if (navigator.share) {
+          try {
+            await navigator.share({ title: 'Ace Café bill', text });
+            return;
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+          }
         }
-      }
-      clickHref('intent://send/#Intent;action=android.intent.action.SEND;type=text/plain;S.android.intent.extra.TEXT='
-        + encodeURIComponent(text) + ';end');
-      return;
-    }
-    if (app === 'rawbt') {
-      const b64 = btoa(plainSlip(markup));
-      clickHref('intent://base64,' + b64 + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end');
-      return;
-    }
-    const text = plainSlip(markup);
-    try {
-      const sent = await printBluetooth(text);
-      if (sent && sent.ok) {
-        if (window.UI) UI.toast(sent.message, sent.warn ? 'warning' : 'success');
+        clickHref('intent://send/#Intent;action=android.intent.action.SEND;type=text/plain;S.android.intent.extra.TEXT='
+          + encodeURIComponent(text) + ';end');
         return;
+      }
+      clickHref('intent://base64,' + btoa(text) + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end');
+      return;
+    }
+    try {
+      for (let i = 0; i < jobs.length; i++) {
+        const sent = await printBluetooth(escposFromTags(jobs[i], i < jobs.length - 1));
+        if (!sent || !sent.ok) {
+          if (window.UI) UI.toast('This phone cannot reach the printer', 'danger');
+          return;
+        }
+        if (sent.warn && window.UI) UI.toast(sent.message, 'warning');
+        if (i < jobs.length - 1) {
+          if (window.UI) UI.toast('Tear off the customer bill', 'info');
+          await new Promise(resolve => setTimeout(resolve, 2000));
+        } else if (!sent.warn && window.UI) {
+          UI.toast(sent.message, 'success');
+        }
       }
     } catch (err) {
       if (err && err.name === 'NotFoundError') return;
       if (window.UI) UI.toast(err.message || 'Could not reach the printer', 'danger');
-      return;
     }
-    if (window.UI) UI.toast('This phone cannot reach the printer', 'danger');
   }
 
   const BT_SERVICES = [
@@ -1065,7 +1080,7 @@ const Cafe = (() => {
     return device;
   }
 
-  async function writeToLink(slot, text) {
+  async function writeToLink(slot, payload) {
     const link = printerLinks[slot];
     const device = link && link.device;
     if (!device) throw new Error('Choose the printer again');
@@ -1091,7 +1106,7 @@ const Cafe = (() => {
       if (!writer) throw new Error('That device is not the receipt printer');
       link.writer = writer;
     }
-    const data = escpos(text);
+    const data = payload instanceof Uint8Array ? payload : escposFromTags(payload, false);
     for (let i = 0; i < data.length; i += 20) {
       const slice = data.slice(i, i + 20);
       if (writer.properties.writeWithoutResponse) await writer.writeValueWithoutResponse(slice);
@@ -1103,7 +1118,7 @@ const Cafe = (() => {
    * Sends the slip to each chosen printer, first then second.
    * One failure still leaves the other printer's slip in place.
    */
-  function printBluetooth(text) {
+  function printBluetooth(payload) {
     if (!navigator.bluetooth || !navigator.bluetooth.requestDevice) return Promise.resolve(false);
     const have = savedPrinters().some(Boolean) || printerLinks.some(Boolean);
     const picking = have ? null : choosePrinter(0);
@@ -1117,7 +1132,7 @@ const Cafe = (() => {
         try {
           const device = await resolvePrinter(slot);
           if (!device) throw new Error('Choose it again in Settings');
-          await writeToLink(slot, text);
+          await writeToLink(slot, payload);
           results.push({ name, ok: true });
         } catch (err) {
           if (err && err.name === 'NotFoundError') throw err;
@@ -1139,17 +1154,40 @@ const Cafe = (() => {
     return run;
   }
 
-  function escpos(text) {
-    const bytes = [0x1b, 0x40, 0x1b, 0x61, 0x00, 0x1b, 0x4d, 0x00];
-    String(text).split('\n').forEach(line => {
-      for (let i = 0; i < line.length; i++) {
-        const code = line.charCodeAt(i);
+  /** <bold align format> from the slip. format 1 is tall, 2 is large, 4 is small. */
+  function escposFromTags(markup, tear) {
+    const bytes = [0x1b, 0x40];
+    String(markup).split('\n').forEach(line => {
+      const tagged = line.match(/^<(\d)(\d)(\d)>(.*)$/);
+      let bold = 0;
+      let align = 0;
+      let format = 0;
+      let text = line;
+      if (tagged) {
+        bold = Number(tagged[1]);
+        align = Number(tagged[2]);
+        format = Number(tagged[3]);
+        text = tagged[4];
+      }
+      text = slipText(text);
+      if (!text) return;
+      bytes.push(0x1b, 0x61, align > 2 ? 0 : align);
+      bytes.push(0x1b, 0x45, bold ? 1 : 0);
+      bytes.push(0x1b, 0x4d, format === 4 ? 1 : 0);
+      bytes.push(0x1d, 0x21, format === 2 ? 0x11 : format === 1 ? 0x01 : 0x00);
+      for (let i = 0; i < text.length; i++) {
+        const code = text.charCodeAt(i);
         bytes.push(code > 31 && code < 127 ? code : 0x20);
       }
       bytes.push(0x0a);
     });
-    bytes.push(0x1b, 0x64, 0x03);
+    bytes.push(0x1d, 0x21, 0x00, 0x1b, 0x45, 0x00, 0x1b, 0x61, 0x00, 0x1b, 0x4d, 0x00);
+    bytes.push(0x1b, 0x64, tear ? 0x08 : 0x04);
     return new Uint8Array(bytes);
+  }
+
+  function escpos(text) {
+    return escposFromTags(text, false);
   }
 
   return {
