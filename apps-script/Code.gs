@@ -22,7 +22,7 @@ const COMMON_FIELDS = ['id', 'created_at', 'created_by', 'updated_at', 'updated_
 const SCHEMA = {
   MenuCategories: ['name', 'sort', 'active'],
   MenuItems:      ['category_id', 'name', 'price', 'available', 'sort', 'diet'],
-  Bills:          ['bill_no', 'bill_date', 'opened_at', 'closed_at', 'service', 'table_no', 'customer_name', 'customer_phone', 'status', 'void_reason', 'discount', 'subtotal', 'tax_percent', 'tax', 'total', 'notes'],
+  Bills:          ['bill_no', 'token_no', 'bill_date', 'opened_at', 'closed_at', 'service', 'table_no', 'customer_name', 'customer_phone', 'status', 'void_reason', 'discount', 'subtotal', 'tax_percent', 'tax', 'total', 'notes'],
   BillItems:      ['bill_id', 'menu_item_id', 'item_name', 'qty', 'rate', 'amount', 'note', 'sort'],
   BillPayments:   ['bill_id', 'mode', 'amount', 'ref', 'status', 'paid_at'],
   Expenses:       ['date', 'category', 'vendor_name', 'amount', 'description'],
@@ -31,7 +31,7 @@ const SCHEMA = {
 };
 
 const NUMERIC_FIELDS = {
-  qty: 1, rate: 1, amount: 1, price: 1, sort: 1, total: 1, discount: 1, subtotal: 1, tax: 1, tax_percent: 1,
+  qty: 1, rate: 1, amount: 1, price: 1, sort: 1, total: 1, discount: 1, subtotal: 1, tax: 1, tax_percent: 1, token_no: 1,
   opening_cash: 1, sales_total: 1, bill_count: 1, cash_sales: 1, upi_sales: 1, card_sales: 1,
   expenses_total: 1, expected_cash: 1, counted_cash: 1, difference: 1
 };

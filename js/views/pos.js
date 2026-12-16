@@ -324,6 +324,7 @@ Views.pos = {
           <div class="ticket-grab" aria-hidden="true"></div>
           <div class="ticket-head">
             <div class="min-w-0">
+              <div class="ticket-token" id="pos-token"></div>
               <div class="ticket-no" id="pos-no"></div>
               <div class="text-muted small text-truncate" id="pos-when"></div>
             </div>
@@ -397,6 +398,12 @@ Views.pos = {
   },
 
   fillMeta(bill) {
+    const token = document.getElementById('pos-token');
+    if (token) {
+      const n = Cafe.tokenLabel(bill);
+      token.textContent = n ? 'Token ' + n : '';
+      token.classList.toggle('d-none', !n);
+    }
     const no = document.getElementById('pos-no');
     if (no) no.textContent = bill.bill_no || 'New bill';
     const when = document.getElementById('pos-when');

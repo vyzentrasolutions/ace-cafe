@@ -1559,6 +1559,7 @@ body[data-page="pos"] #page-content { padding-top: 0.75rem !important; }
 .ticket-head .btn-icon {
   width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
 }
+.ticket-token { font-size: 1.35rem; font-weight: 800; letter-spacing: 0.02em; line-height: 1.1; }
 .ticket-no { font-family: Cinzel, Georgia, serif; font-weight: 700; letter-spacing: 0.04em; }
 .ticket-scroll {
   flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;

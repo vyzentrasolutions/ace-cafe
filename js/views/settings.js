@@ -28,7 +28,11 @@ Views.settings = {
           <form class="card" id="company-form">
             <h5 class="card-header">Café profile</h5>
             <div class="card-body">
-              <p class="text-muted small">Printed on the bill. Menu prices already include GST — set the percent to 0 if you don't charge it.</p>
+              <p class="text-muted small">Printed on the bill. Menu prices already include GST.</p>
+              <div class="form-check mb-3">
+                <input class="form-check-input" type="checkbox" id="gst-enabled" ${Cafe.gstOn() ? 'checked' : ''}>
+                <label class="form-check-label" for="gst-enabled">Charge GST</label>
+              </div>
               <div class="row g-3">${this.FIELDS.map(field).join('')}</div>
             </div>
             <div class="card-footer">
@@ -66,6 +70,7 @@ Views.settings = {
     if (this.unsub) this.unsub();
     this.unsub = Sync.onStatus(() => { if (document.getElementById('sync-card')) this.syncCard(); });
     el.querySelector('#company-form').addEventListener('submit', e => this.saveProfile(e));
+    el.querySelector('#gst-enabled')?.addEventListener('change', e => this.saveGst(e.target));
     el.querySelectorAll('[data-print-flag]').forEach(input => {
       input.addEventListener('change', () => this.saveReceipt(input));
     });
@@ -211,6 +216,18 @@ Views.settings = {
     }
   },
 
+  async saveGst(input) {
+    const value = input.checked ? 'TRUE' : 'FALSE';
+    try {
+      await Store.save('Settings', { id: 'gst_enabled', key: 'gst_enabled', value });
+      await Cafe.repriceOpen();
+      UI.toast(input.checked ? 'GST on' : 'GST off');
+    } catch (err) {
+      input.checked = !input.checked;
+      UI.toast(err.message, 'danger');
+    }
+  },
+
   async saveReceipt(input) {
     const key = input.dataset.printFlag;
     const value = input.checked ? 'TRUE' : 'FALSE';
@@ -234,6 +251,7 @@ Views.settings = {
     const changed = this.FIELDS.filter(f => String(form.elements[f.key].value).trim() !== String(Store.settings()[f.key] || ''));
     if (!changed.length) { UI.toast('No changes to save', 'info'); return; }
     await Store.saveMany(changed.map(f => ['Settings', { id: f.key, key: f.key, value: form.elements[f.key].value.trim() }]));
+    if (changed.some(f => f.key === 'tax_percent')) await Cafe.repriceOpen();
     UI.toast('Profile saved');
   },
 

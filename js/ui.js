@@ -9,6 +9,8 @@ const NAV = [
   { id: 'today', label: 'Today', icon: 'bx-bar-chart-alt-2' },
   { id: 'expenses', label: 'Expenses', icon: 'bx-money-withdraw' },
   { id: 'dayclose', label: 'Day close', icon: 'bx-calendar-check' },
+  { header: 'Reports' },
+  { id: 'reports', label: 'Reports', icon: 'bx-file' },
   { header: 'System' },
   { id: 'settings', label: 'Settings', icon: 'bx-cog' }
 ];
@@ -284,13 +286,14 @@ const Search = (() => {
     if (!q) return '';
     const bills = Store.list('Bills').filter(b =>
       String(b.bill_no || '').toLowerCase().includes(q)
+      || String(b.token_no || '').toLowerCase().includes(q)
       || String(b.customer_name || '').toLowerCase().includes(q)
       || String(b.table_no || '').toLowerCase().includes(q))
       .sort((a, b) => String(b.opened_at || '').localeCompare(String(a.opened_at || '')))
       .slice(0, 8)
       .map(b => ({
         href: `#/bills/${encodeURIComponent(b.id)}`,
-        title: `${b.bill_no || 'Bill'} · ${b.customer_name || b.service || ''}`,
+        title: `${b.bill_no || 'Bill'}${Number(b.token_no) ? ' · Token ' + Math.round(Number(b.token_no)) : ''} · ${b.customer_name || b.service || ''}`,
         sub: `${U.fmtDate(b.bill_date)} · ${U.inr(b.total)} · ${b.status || ''}`
       }));
     const items = Store.list('MenuItems').filter(i => String(i.name || '').toLowerCase().includes(q)).slice(0, 8)

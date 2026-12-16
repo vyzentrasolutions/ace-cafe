@@ -48,9 +48,10 @@ Views.bills = {
     return `<div class="card"><div class="list-group list-group-flush">${bills.map(b => {
       const n = Cafe.itemsFor(b.id).reduce((s, l) => s + (Number(l.qty) || 0), 0);
       const who = [b.service, b.table_no ? 'Table ' + b.table_no : '', b.customer_name].filter(Boolean).join(' · ');
+      const token = Cafe.tokenLabel(b);
       return `<a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-3" href="#/bills/${encodeURIComponent(b.id)}">
         <span class="min-w-0">
-          <span class="fw-semibold d-block">${U.esc(b.bill_no || 'Bill')}</span>
+          <span class="fw-semibold d-block">${U.esc(b.bill_no || 'Bill')}${token ? ` <span class="text-muted fw-normal">· Token ${U.esc(token)}</span>` : ''}</span>
           <span class="text-muted small">${U.esc(who)} · ${Cafe.qtyLabel(n)} item${n === 1 ? '' : 's'}</span>
         </span>
         <span class="text-end flex-shrink-0">
@@ -80,6 +81,7 @@ Views.bills = {
             <div class="card-header d-flex justify-content-between align-items-center">
               <div>
                 <h5 class="mb-0">${U.esc(bill.bill_no || 'Bill')}</h5>
+                ${Cafe.tokenLabel(bill) ? `<div class="fw-bold">Token ${U.esc(Cafe.tokenLabel(bill))}</div>` : ''}
                 <small class="text-muted">${U.esc(bill.service || '')}${bill.table_no ? ' · Table ' + U.esc(bill.table_no) : ''}${bill.customer_name ? ' · ' + U.esc(bill.customer_name) : ''}</small>
               </div>
               <span class="badge bg-label-${tone}">${U.esc(bill.status)}</span>

@@ -94,9 +94,42 @@ const Cafe = (() => {
     return v !== false && v !== 'FALSE' && v !== 'false' && v !== 0 && v !== '0';
   }
 
+  /** On unless Settings has turned it off. Prices already include this percent. */
+  function gstOn() {
+    return flagOn('gst_enabled', true);
+  }
+
   function taxPercent() {
+    if (!gstOn()) return 0;
     const n = Number(Store.settings().tax_percent);
     return Number.isFinite(n) && n >= 0 ? n : 5;
+  }
+
+  const SESSIONS = [
+    { id: 'morning', label: 'Morning', range: '12:00 am – 12:00 pm' },
+    { id: 'evening', label: 'Evening', range: '12:00 pm – 12:00 am' }
+  ];
+
+  /** Local time. Morning is midnight up to noon, evening is noon up to midnight. */
+  function sessionOf(when) {
+    let d;
+    if (when instanceof Date) d = when;
+    else if (when && String(when).length <= 10) {
+      const [y, m, day] = String(when).slice(0, 10).split('-').map(Number);
+      d = new Date(y, (m || 1) - 1, day || 1);
+    } else d = new Date(when || Date.now());
+    if (isNaN(d.getTime())) d = new Date();
+    const meta = d.getHours() < 12 ? SESSIONS[0] : SESSIONS[1];
+    return { date: U.today(d), id: meta.id, label: meta.label, range: meta.range };
+  }
+
+  function currentSession() {
+    return sessionOf(new Date());
+  }
+
+  function tokenLabel(bill) {
+    const n = Number(bill && bill.token_no);
+    return n > 0 ? String(Math.round(n)) : '';
   }
 
   function deviceCode() {
@@ -124,6 +157,21 @@ const Cafe = (() => {
     const n = max + 1;
     localStorage.setItem('ace_seq_' + code, String(n));
     return code + '-' + String(n).padStart(4, '0');
+  }
+
+  /** Calling number for this counter. Starts at 1 again each morning and each evening. */
+  function nextToken(openedAt) {
+    const session = sessionOf(openedAt);
+    const key = 'ace_tok_' + deviceCode() + '_' + session.date + '_' + session.id;
+    let max = Number(localStorage.getItem(key) || 0);
+    Store.list('Bills', { includeDeleted: true }).forEach(b => {
+      const s = sessionOf(b.opened_at || b.bill_date);
+      if (s.date !== session.date || s.id !== session.id) return;
+      max = Math.max(max, Number(b.token_no) || 0);
+    });
+    const n = max + 1;
+    localStorage.setItem(key, String(n));
+    return n;
   }
 
   function categories() {
@@ -244,6 +292,7 @@ const Cafe = (() => {
     if (!bill) {
       const id = U.uuid();
       const t = priceOf([{ qty: 1, rate }], 0);
+      const opened = U.nowIso();
       // Set before the save notifies the screen, or the first item paints an empty ticket.
       sessionStorage.setItem('ace_bill', id);
       sessionStorage.removeItem('ace_last_paid');
@@ -252,8 +301,9 @@ const Cafe = (() => {
           ['Bills', {
             id,
             bill_no: nextBillNo(),
+            token_no: nextToken(opened),
             bill_date: U.today(),
-            opened_at: U.nowIso(),
+            opened_at: opened,
             closed_at: '',
             service: 'Dine-in',
             table_no: '',
@@ -426,6 +476,58 @@ const Cafe = (() => {
     };
   }
 
+  /** Paid bills opened in that half-day, with one row per item and price. */
+  function sessionReport(date, sessionId) {
+    const meta = SESSIONS.find(s => s.id === sessionId) || SESSIONS[0];
+    const bills = Store.list('Bills').filter(b => {
+      if (b.status !== 'Paid') return false;
+      const s = sessionOf(b.opened_at || b.bill_date);
+      return s.date === date && s.id === meta.id;
+    });
+    const map = new Map();
+    let discount = 0;
+    let taken = 0;
+    bills.forEach(b => {
+      discount += Number(b.discount) || 0;
+      taken += Number(b.total) || 0;
+      itemsFor(b.id).forEach(l => {
+        const rate = U.round2(l.rate);
+        const key = String(l.item_name) + '\0' + rate;
+        const row = map.get(key) || { name: l.item_name, rate, qty: 0, amount: 0 };
+        row.qty = U.round2(row.qty + (Number(l.qty) || 0));
+        row.amount = U.round2(row.amount + (Number(l.amount) || 0));
+        map.set(key, row);
+      });
+    });
+    const lines = [...map.values()].sort((a, b) => String(a.name).localeCompare(String(b.name)) || a.rate - b.rate);
+    return {
+      date,
+      id: meta.id,
+      label: meta.label,
+      range: meta.range,
+      count: bills.length,
+      lines,
+      gross: U.round2(lines.reduce((s, l) => s + l.amount, 0)),
+      discount: U.round2(discount),
+      taken: U.round2(taken)
+    };
+  }
+
+  /** The open bill picks up a GST change before the next item is added. */
+  async function repriceOpen() {
+    const bill = current();
+    if (!bill) return;
+    const t = priceOf(itemsFor(bill.id), bill.discount);
+    await Store.save('Bills', {
+      id: bill.id,
+      discount: t.discount,
+      subtotal: t.subtotal,
+      tax: t.tax,
+      tax_percent: t.tax_percent,
+      total: t.total
+    });
+  }
+
   function gone(row) {
     return !row || row.is_deleted === true || row.is_deleted === 'TRUE';
   }
@@ -505,7 +607,8 @@ const Cafe = (() => {
       tax_inclusive: 'TRUE',
       receipt_footer: 'Thank you. Visit again.',
       print_customer: 'TRUE',
-      print_counter: 'FALSE'
+      print_counter: 'FALSE',
+      gst_enabled: 'TRUE'
     };
     const missing = Object.entries(defaults).filter(([key]) => !(key in have));
     if (missing.length) {
@@ -543,6 +646,11 @@ const Cafe = (() => {
     return bits.join(' · ');
   }
 
+  function tokenBlock(bill) {
+    const n = tokenLabel(bill);
+    return n ? `<div class="token">TOKEN ${U.esc(n)}</div>` : '';
+  }
+
   /** 58 mm roll. The head prints about 48 mm of that. Height, when given, is the bill. */
   function receiptCss(pageSize, heightMm) {
     const fitted = heightMm ? `html, body { height: ${heightMm}mm; max-height: ${heightMm}mm; overflow: hidden; }` : '';
@@ -564,6 +672,7 @@ const Cafe = (() => {
     .qty { min-width: 2.2em; font-size: 13px; font-weight: 700; } .note { font-size: 10px; }
     .amt { min-width: 36px; text-align: right; white-space: nowrap; }
     .total { font-size: 13px; font-weight: 700; }
+    .token { text-align: center; font-size: 22px; font-weight: 800; letter-spacing: 0.04em; margin: 2px 0 4px; }
     .foot { text-align: center; margin-top: 6px; font-size: 10px; }
   `;
   }
@@ -582,6 +691,7 @@ const Cafe = (() => {
       <div class="center muted">${[s.address, s.phone].filter(Boolean).map(U.esc).join('<br>')}</div>
       ${s.gstin ? `<div class="center muted">GSTIN ${U.esc(s.gstin)}</div>` : ''}
       <div class="rule"></div>
+      ${tokenBlock(bill)}
       <div class="row"><span>Bill ${U.esc(bill.bill_no || '')}</span><span>${U.esc(U.fmtDateTime(bill.closed_at || bill.opened_at))}</span></div>
       ${meta ? `<div class="muted">${U.esc(meta)}</div>` : ''}
       <div class="rule"></div>
@@ -599,6 +709,7 @@ const Cafe = (() => {
     const meta = billMeta(bill);
     return `
       <div class="kicker">COUNTER</div>
+      ${tokenBlock(bill)}
       <div class="row"><span>Bill ${U.esc(bill.bill_no || '')}</span><span>${U.esc(U.fmtDateTime(bill.closed_at || bill.opened_at))}</span></div>
       ${meta ? `<div class="muted">${U.esc(meta)}</div>` : ''}
       <div class="rule"></div>
@@ -631,7 +742,13 @@ const Cafe = (() => {
     const slips = [];
     if (prefs.customer) slips.push(customerSlip(bill, s, lines, pays));
     if (prefs.counter) slips.push(counterSlip(bill, lines));
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${U.esc(bill.bill_no || 'Bill')}</title><style id="receipt-css">${receiptCss('58mm auto')}</style></head><body>${
+    printHtml(bill.bill_no || 'Bill', slips);
+    return true;
+  }
+
+  /** Same 58 mm window the bill uses. */
+  function printHtml(title, slips) {
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${U.esc(title)}</title><style id="receipt-css">${receiptCss('58mm auto')}</style></head><body>${
       slips.map((body, i) => `<section class="slip${i ? ' break' : ''}">${body}</section>`).join('')
     }</body></html>`;
     let frame = document.getElementById('ace-print-frame');
@@ -663,7 +780,6 @@ const Cafe = (() => {
       frame.contentWindow.focus();
       frame.contentWindow.print();
     }, 60);
-    return true;
   }
 
   /** 58 mm roll, font A: 32 columns. Thermer reads <bold align format> at the start of a line. */
@@ -705,6 +821,8 @@ const Cafe = (() => {
     if (s.address) add(slipText(s.address), 0, 1, 4);
     if (s.phone) add(slipText(s.phone), 0, 1, 4);
     if (s.gstin) add(slipText('GSTIN ' + s.gstin), 0, 1, 4);
+    const token = tokenLabel(bill);
+    if (token) add('TOKEN ' + token, 1, 1, 0);
     add(slipPair('Bill ' + (bill.bill_no || ''), U.fmtDateTime(bill.closed_at || bill.opened_at)));
     const meta = billMeta(bill);
     if (meta) add(slipText(meta));
@@ -731,6 +849,8 @@ const Cafe = (() => {
       out.push(slipTag(text, bold || 0, align || 0, format || 0));
     };
     add('COUNTER', 1, 1, 0);
+    const token = tokenLabel(bill);
+    if (token) add('TOKEN ' + token, 1, 1, 0);
     add(slipPair('Bill ' + (bill.bill_no || ''), U.fmtDateTime(bill.closed_at || bill.opened_at)));
     const meta = billMeta(bill);
     if (meta) add(slipText(meta));
@@ -741,6 +861,69 @@ const Cafe = (() => {
     });
     if (bill.status === 'Void') add(slipText('VOID' + (bill.void_reason ? ' - ' + bill.void_reason : '')), 1, 1);
     return out;
+  }
+
+  function sessionSlip(report, s) {
+    const name = s.company_name || APP_CONFIG.companyName;
+    const rows = report.lines.length
+      ? report.lines.map(l => `<div class="line"><span class="grow"><b>${U.esc(l.name)}</b></span><span>${qtyLabel(l.qty)} × ${U.esc(U.money(l.rate))}</span><span class="amt">${U.esc(U.money(l.amount))}</span></div>`).join('')
+      : '<div class="center muted">Nothing sold</div>';
+    const discount = report.discount > 0
+      ? `<div class="row"><span>Items</span><span>${U.esc(U.money(report.gross))}</span></div><div class="row"><span>Discount</span><span>- ${U.esc(U.money(report.discount))}</span></div>`
+      : '';
+    return `
+      <h1>${U.esc(String(name).toUpperCase())}</h1>
+      <div class="kicker">SESSION</div>
+      <div class="center">${U.esc(U.fmtDate(report.date))}</div>
+      <div class="center">${U.esc(report.label)}</div>
+      <div class="center muted">${U.esc(report.range)}</div>
+      <div class="rule"></div>
+      ${rows}
+      <div class="rule"></div>
+      ${discount}
+      <div class="row total"><span>Total</span><span>₹ ${U.esc(U.money(report.taken))}</span></div>
+      <div class="foot">${report.count} bill${report.count === 1 ? '' : 's'}</div>`;
+  }
+
+  function sessionTags(report, s) {
+    const out = [];
+    const add = (text, bold, align, format) => {
+      const clean = text == null ? '' : String(text);
+      if (!slipText(clean) && !clean.includes('\n')) return;
+      out.push(slipTag(clean, bold || 0, align || 0, format || 0));
+    };
+    add(slipText(s.company_name || APP_CONFIG.companyName).toUpperCase(), 1, 1, 0);
+    add('SESSION', 1, 1, 0);
+    add(U.fmtDate(report.date), 0, 1);
+    add(report.label, 1, 1);
+    add(report.range, 0, 1, 4);
+    add('-'.repeat(SLIP_COLS));
+    if (!report.lines.length) add('Nothing sold', 0, 1);
+    report.lines.forEach(l => {
+      add(slipPair(qtyLabel(l.qty) + ' x ' + l.name, U.money(l.amount)));
+      add(slipText('  @ ' + U.money(l.rate)), 0, 0, 4);
+    });
+    add('-'.repeat(SLIP_COLS));
+    if (report.discount > 0) {
+      add(slipPair('Items', U.money(report.gross)));
+      add(slipPair('Discount', '-' + U.money(report.discount)));
+    }
+    add(slipPair('Total', 'Rs ' + U.money(report.taken)), 1);
+    add(report.count + (report.count === 1 ? ' bill' : ' bills'), 0, 1, 4);
+    return out;
+  }
+
+  /** Session slip prints even when the customer bill is switched off. */
+  function printSession(date, sessionId) {
+    const report = sessionReport(date, sessionId);
+    const s = Store.settings();
+    if (handsToThermer()) {
+      if (printerApp() === 'ask' && window.UI) UI.toast('Choose the printer app');
+      handToPrinter(sessionTags(report, s).join('\n') + '\n' + blankTags(2));
+      return true;
+    }
+    printHtml('Session ' + report.label, [sessionSlip(report, s)]);
+    return true;
   }
 
   /** Phones, including Chrome with “Desktop site” on, which hides the word Android. */
@@ -908,7 +1091,8 @@ const Cafe = (() => {
 
   return {
     SERVICES, PAY_MODES, EXPENSE_CATEGORIES,
-    isOn, taxPercent, deviceCode, setDeviceCode, nextBillNo,
+    isOn, gstOn, taxPercent, deviceCode, setDeviceCode, nextBillNo, tokenLabel,
+    SESSIONS, sessionOf, currentSession, sessionReport, printSession, repriceOpen,
     categories, menuItems, itemsFor, paymentsFor, paidSum, priceOf, due,
     current, resume, addItem, setQty, setNote, updateBill, discard, isCovered, closeCoveredBills, dietMark,
     takePayment, voidPayment, voidBill, dayBills, dayFigures, clearTrialBills, ensureSetup,
