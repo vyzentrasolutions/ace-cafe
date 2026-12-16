@@ -956,8 +956,9 @@ const Cafe = (() => {
     }
     const text = plainSlip(markup);
     try {
-      if (await printBluetooth(text)) {
-        if (window.UI) UI.toast('Printed');
+      const sent = await printBluetooth(text);
+      if (sent && sent.ok) {
+        if (window.UI) UI.toast(sent.message, sent.warn ? 'warning' : 'success');
         return;
       }
     } catch (err) {
@@ -978,56 +979,97 @@ const Cafe = (() => {
     'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
     '6e400001-b5a3-f393-e0a9-e50e24dcca9e'
   ];
-  let printerLink = null;
-  let choosingPrinter = null;
+  const BT_KEY = 'ace_bt_printers';
+  const printerLinks = [null, null];
   let printChain = Promise.resolve();
 
-  function forgetPrinter() {
-    if (printerLink) {
-      try { printerLink.device.gatt.disconnect(); } catch (err) { /* already closed */ }
+  function savedPrinters() {
+    try {
+      const list = JSON.parse(localStorage.getItem(BT_KEY) || '[]');
+      return [0, 1].map(i => (list[i] && list[i].id) ? list[i] : null);
+    } catch (err) {
+      return [null, null];
     }
-    printerLink = null;
-    choosingPrinter = null;
+  }
+
+  function rememberPrinter(slot, device) {
+    const list = savedPrinters();
+    list[slot] = { id: device.id, name: device.name || ('Printer ' + (slot + 1)) };
+    localStorage.setItem(BT_KEY, JSON.stringify(list));
     localStorage.removeItem('ace_bt_id');
   }
 
-  /**
-   * First print after the till opens asks for the printer. The chosen device
-   * stays in this tab, and the radio link stays up, so later bills skip the
-   * pairing box. A refresh clears it, so the next bill asks once.
-   */
-  function printBluetooth(text) {
-    if (!navigator.bluetooth || !navigator.bluetooth.requestDevice) return Promise.resolve(false);
-    const deviceReady = chosenPrinter();
-    const run = printChain.then(async () => {
-      await deviceReady;
-      return sendToPrinter(text);
+  function printerSlots() {
+    const saved = savedPrinters();
+    return [0, 1].map(slot => {
+      const live = printerLinks[slot];
+      const name = (live && live.device.name) || (saved[slot] && saved[slot].name) || '';
+      return { slot, name };
     });
-    printChain = run.catch(() => {});
-    return run;
   }
 
-  function chosenPrinter() {
-    if (printerLink) return Promise.resolve(printerLink.device);
-    if (!choosingPrinter) {
-      if (window.UI) UI.toast('Choose the receipt printer');
-      choosingPrinter = navigator.bluetooth.requestDevice({
-        acceptAllDevices: true,
-        optionalServices: BT_SERVICES
-      }).then(device => {
-        printerLink = { device, writer: null };
-        device.addEventListener('gattserverdisconnected', () => {
-          if (printerLink && printerLink.device === device) printerLink.writer = null;
-        });
-        return device;
-      }).finally(() => { choosingPrinter = null; });
+  function attachLink(slot, device) {
+    const prev = printerLinks[slot];
+    if (prev && prev.device !== device) {
+      try { prev.device.gatt.disconnect(); } catch (err) { /* already closed */ }
     }
-    return choosingPrinter;
+    printerLinks[slot] = { device, writer: null };
+    device.addEventListener('gattserverdisconnected', () => {
+      const link = printerLinks[slot];
+      if (link && link.device === device) link.writer = null;
+    });
   }
 
-  async function sendToPrinter(text) {
-    const device = await chosenPrinter();
-    let writer = printerLink && printerLink.device === device && device.gatt.connected ? printerLink.writer : null;
+  /** User tap. Slot is 0 or 1. The same printer cannot fill both slots. */
+  function choosePrinter(slot) {
+    if (!navigator.bluetooth || !navigator.bluetooth.requestDevice) {
+      return Promise.reject(new Error('This phone cannot reach a Bluetooth printer'));
+    }
+    return navigator.bluetooth.requestDevice({
+      acceptAllDevices: true,
+      optionalServices: BT_SERVICES
+    }).then(device => {
+      const other = savedPrinters()[slot === 0 ? 1 : 0];
+      const otherLive = printerLinks[slot === 0 ? 1 : 0];
+      const otherId = (otherLive && otherLive.device.id) || (other && other.id);
+      if (otherId && otherId === device.id) throw new Error('That printer is already the other one');
+      attachLink(slot, device);
+      rememberPrinter(slot, device);
+      return device.name || ('Printer ' + (slot + 1));
+    });
+  }
+
+  function forgetPrinter(slot) {
+    const slots = slot === 0 || slot === 1 ? [slot] : [0, 1];
+    slots.forEach(i => {
+      const link = printerLinks[i];
+      if (link) {
+        try { link.device.gatt.disconnect(); } catch (err) { /* already closed */ }
+      }
+      printerLinks[i] = null;
+    });
+    const list = savedPrinters();
+    slots.forEach(i => { list[i] = null; });
+    localStorage.setItem(BT_KEY, JSON.stringify(list));
+    localStorage.removeItem('ace_bt_id');
+  }
+
+  async function resolvePrinter(slot) {
+    if (printerLinks[slot]) return printerLinks[slot].device;
+    const saved = savedPrinters()[slot];
+    if (!saved || !navigator.bluetooth || !navigator.bluetooth.getDevices) return null;
+    const devices = await navigator.bluetooth.getDevices();
+    const device = devices.find(d => d.id === saved.id);
+    if (!device) return null;
+    attachLink(slot, device);
+    return device;
+  }
+
+  async function writeToLink(slot, text) {
+    const link = printerLinks[slot];
+    const device = link && link.device;
+    if (!device) throw new Error('Choose the printer again');
+    let writer = link && device.gatt.connected ? link.writer : null;
     if (!writer) {
       const server = device.gatt.connected ? device.gatt : await device.gatt.connect();
       const services = [];
@@ -1047,7 +1089,7 @@ const Cafe = (() => {
         } catch (err) { /* characteristic list blocked */ }
       }
       if (!writer) throw new Error('That device is not the receipt printer');
-      printerLink.writer = writer;
+      link.writer = writer;
     }
     const data = escpos(text);
     for (let i = 0; i < data.length; i += 20) {
@@ -1055,7 +1097,46 @@ const Cafe = (() => {
       if (writer.properties.writeWithoutResponse) await writer.writeValueWithoutResponse(slice);
       else await writer.writeValue(slice);
     }
-    return true;
+  }
+
+  /**
+   * Sends the slip to each chosen printer, first then second.
+   * One failure still leaves the other printer's slip in place.
+   */
+  function printBluetooth(text) {
+    if (!navigator.bluetooth || !navigator.bluetooth.requestDevice) return Promise.resolve(false);
+    const have = savedPrinters().some(Boolean) || printerLinks.some(Boolean);
+    const picking = have ? null : choosePrinter(0);
+    const run = printChain.then(async () => {
+      if (picking) await picking;
+      const slots = [0, 1].filter(slot => savedPrinters()[slot] || printerLinks[slot]);
+      const results = [];
+      for (const slot of slots) {
+        const saved = savedPrinters()[slot];
+        const name = (printerLinks[slot] && printerLinks[slot].device.name) || (saved && saved.name) || ('Printer ' + (slot + 1));
+        try {
+          const device = await resolvePrinter(slot);
+          if (!device) throw new Error('Choose it again in Settings');
+          await writeToLink(slot, text);
+          results.push({ name, ok: true });
+        } catch (err) {
+          if (err && err.name === 'NotFoundError') throw err;
+          results.push({ name, ok: false });
+        }
+      }
+      const ok = results.filter(r => r.ok);
+      const bad = results.filter(r => !r.ok);
+      if (!ok.length) throw new Error(bad.map(r => r.name + ' did not print').join('. ') || 'Could not reach the printer');
+      return {
+        ok: true,
+        warn: bad.length > 0,
+        message: bad.length
+          ? bad.map(r => r.name + ' did not print').join('. ')
+          : (ok.length > 1 ? 'Printed on ' + ok.length + ' printers' : 'Printed')
+      };
+    });
+    printChain = run.catch(() => {});
+    return run;
   }
 
   function escpos(text) {
@@ -1078,6 +1159,6 @@ const Cafe = (() => {
     categories, menuItems, itemsFor, paymentsFor, paidSum, priceOf, due,
     current, resume, addItem, setQty, setNote, updateBill, discard, isCovered, closeCoveredBills, dietMark,
     takePayment, voidPayment, voidBill, dayBills, dayFigures, prepareSync, markResynced, clearTrialBills, ensureSetup,
-    qtyLabel, receiptPrefs, printerApp, forgetPrinter, printBill
+    qtyLabel, receiptPrefs, printerApp, printerSlots, choosePrinter, forgetPrinter, printBill
   };
 })();

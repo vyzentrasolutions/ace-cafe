@@ -74,10 +74,19 @@ Views.settings = {
     el.querySelectorAll('[data-print-flag]').forEach(input => {
       input.addEventListener('change', () => this.saveReceipt(input));
     });
-    el.querySelector('#printer-app')?.addEventListener('change', e => this.savePrinter(e.target));
-    el.querySelector('#printer-forget')?.addEventListener('click', () => {
-      Cafe.forgetPrinter();
-      UI.toast('The next print will ask for the printer once');
+    el.querySelector('#printer-app')?.addEventListener('change', e => {
+      this.savePrinter(e.target);
+      el.querySelector('#bt-printers')?.classList.toggle('d-none', e.target.value !== 'thermer');
+    });
+    el.querySelectorAll('[data-bt-choose]').forEach(btn => {
+      btn.addEventListener('click', () => this.chooseBt(el, Number(btn.dataset.btChoose)));
+    });
+    el.querySelectorAll('[data-bt-forget]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        Cafe.forgetPrinter(Number(btn.dataset.btForget));
+        this.paintPrinters(el);
+        UI.toast('Printer removed');
+      });
     });
     el.querySelector('#device-form').addEventListener('submit', e => {
       e.preventDefault();
@@ -192,18 +201,50 @@ Views.settings = {
       <form class="card mt-4" id="print-form">
         <h5 class="card-header">Receipts</h5>
         <div class="card-body pb-0">
-          <p class="text-muted small">On the phone, the first Print bill after the till is opened asks for the printer once. Later bills use that same connection while the till stays open. Refresh the page and it asks once more. On a computer, the browser print window is used.</p>
+          <p class="text-muted small">On the phone, Print sends the bill to each printer chosen below, the first and then the second. On a computer, the browser print window is used.</p>
           <label class="form-label" for="printer-app">How this phone prints</label>
           <select class="form-select mb-1" id="printer-app">
             ${[['thermer', 'Paired printer'], ['rawbt', 'RawBT'], ['ask', 'Ask each time']].map(([value, label]) =>
               `<option value="${value}" ${Cafe.printerApp() === value ? 'selected' : ''}>${label}</option>`).join('')}
           </select>
-          <div class="form-text mb-3">Paired printer sends the bill straight to the printer. RawBT and Ask each time hand it to another app.</div>
-          <button type="button" class="btn btn-sm btn-outline-secondary mb-3" id="printer-forget">Choose the printer again</button>
+          <div class="form-text mb-3">Paired printer sends the bill straight to the printers. RawBT and Ask each time hand it to another app.</div>
+          <div id="bt-printers" class="${Cafe.printerApp() === 'thermer' ? '' : 'd-none'}">
+            ${Cafe.printerSlots().map(slot => `
+              <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+                <div class="min-w-0">
+                  <div class="fw-semibold">Printer ${slot.slot + 1}</div>
+                  <div class="small text-muted text-truncate" id="bt-name-${slot.slot}">${U.esc(slot.name || 'Not chosen')}</div>
+                </div>
+                <div class="d-flex gap-2 flex-shrink-0">
+                  <button type="button" class="btn btn-sm btn-outline-primary" data-bt-choose="${slot.slot}">Choose</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary ${slot.name ? '' : 'd-none'}" data-bt-forget="${slot.slot}">Remove</button>
+                </div>
+              </div>`).join('')}
+          </div>
           ${row('print_customer', prefs.customer, 'Customer bill', 'Café name, items with rates, GST, total and payment.')}
           ${row('print_counter', prefs.counter, 'Counter slip', 'Bill number, table and quantities only. No prices.')}
         </div>
       </form>`;
+  },
+
+  paintPrinters(el) {
+    Cafe.printerSlots().forEach(slot => {
+      const name = el.querySelector('#bt-name-' + slot.slot);
+      if (name) name.textContent = slot.name || 'Not chosen';
+      const remove = el.querySelector('[data-bt-forget="' + slot.slot + '"]');
+      if (remove) remove.classList.toggle('d-none', !slot.name);
+    });
+  },
+
+  async chooseBt(el, slot) {
+    try {
+      const name = await Cafe.choosePrinter(slot);
+      this.paintPrinters(el);
+      UI.toast(name + ' saved');
+    } catch (err) {
+      if (err && err.name === 'NotFoundError') return;
+      UI.toast(err.message || 'Could not choose that printer', 'danger');
+    }
   },
 
   async savePrinter(select) {
