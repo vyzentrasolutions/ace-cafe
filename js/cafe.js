@@ -1154,9 +1154,13 @@ const Cafe = (() => {
     return run;
   }
 
-  /** <bold align format> from the slip. format 1 is tall, 2 is large, 4 is small. */
+  /**
+   * <bold align format> from the slip. format 1 is tall, 2 is large.
+   * Size and bold go through ESC ! (print mode). These printers treat the
+   * GS ! size command as a graphics header and then print nothing.
+   */
   function escposFromTags(markup, tear) {
-    const bytes = [0x1b, 0x40];
+    const bytes = [0x1b, 0x40, 0x1b, 0x61, 0x00, 0x1b, 0x21, 0x00];
     String(markup).split('\n').forEach(line => {
       const tagged = line.match(/^<(\d)(\d)(\d)>(.*)$/);
       let bold = 0;
@@ -1171,17 +1175,18 @@ const Cafe = (() => {
       }
       text = slipText(text);
       if (!text) return;
+      let mode = bold ? 0x08 : 0x00;
+      if (format === 1) mode |= 0x10;
+      if (format === 2) mode |= 0x30;
       bytes.push(0x1b, 0x61, align > 2 ? 0 : align);
-      bytes.push(0x1b, 0x45, bold ? 1 : 0);
-      bytes.push(0x1b, 0x4d, format === 4 ? 1 : 0);
-      bytes.push(0x1d, 0x21, format === 2 ? 0x11 : format === 1 ? 0x01 : 0x00);
+      bytes.push(0x1b, 0x21, mode);
       for (let i = 0; i < text.length; i++) {
         const code = text.charCodeAt(i);
         bytes.push(code > 31 && code < 127 ? code : 0x20);
       }
       bytes.push(0x0a);
     });
-    bytes.push(0x1d, 0x21, 0x00, 0x1b, 0x45, 0x00, 0x1b, 0x61, 0x00, 0x1b, 0x4d, 0x00);
+    bytes.push(0x1b, 0x21, 0x00, 0x1b, 0x61, 0x00);
     bytes.push(0x1b, 0x64, tear ? 0x08 : 0x04);
     return new Uint8Array(bytes);
   }
