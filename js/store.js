@@ -133,14 +133,8 @@ const Store = (() => {
     tables.forEach(emit);
   }
 
-  function trialBuried(t, id) {
-    if (settings().trials_cleared !== '1') return false;
-    try {
-      const ids = JSON.parse(localStorage.getItem('ace_trial_ids') || '[]');
-      return Array.isArray(ids) && ids.includes(t + ':' + id);
-    } catch (err) {
-      return false;
-    }
+  function trialBuried() {
+    return false;
   }
 
   const strip = op => { const { inflight, ...rest } = op; return rest; };

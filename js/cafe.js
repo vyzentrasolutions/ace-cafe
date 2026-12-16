@@ -539,40 +539,22 @@ const Cafe = (() => {
     return `<span class="diet-mark diet-${kind}" title="${label}" aria-label="${label}"></span>`;
   }
 
-  const TRIAL_TABLES = ['Bills', 'BillItems', 'BillPayments', 'DayCloses'];
-
   /**
-   * Trial bills leave this till immediately. The sheet drops them too once
-   * its script has the wipe action; until then a reload cannot bring them back.
+   * The first open of the trial cleanup hid every bill and could mark them
+   * removed on the Sheet. Drop that hide-list. A full download then shows
+   * whatever the Sheet still has.
    */
-  async function clearTrialBills() {
-    if (Store.settings().trials_cleared !== '1') {
-      const keys = [];
-      TRIAL_TABLES.forEach(t => {
-        Store.list(t, { includeDeleted: true }).forEach(row => {
-          if (row.is_deleted === true || row.is_deleted === 'TRUE') return;
-          keys.push(t + ':' + row.id);
-        });
-      });
-      localStorage.setItem('ace_trial_ids', JSON.stringify(keys));
-      await Store.bury(keys);
-      sessionStorage.removeItem('ace_bill');
-      await Store.save('Settings', { id: 'trials_cleared', key: 'trials_cleared', value: '1' });
-    }
-    if (Store.settings().trials_on_sheet === '1') return;
-    if (localStorage.getItem('ace_local') === '1' || !Api.url() || !Auth.isLoggedIn()) return;
-    try {
-      await Api.call('wipeTrials');
-      Object.keys(localStorage).forEach(key => {
-        if (key.startsWith('ace_seq_')) localStorage.removeItem(key);
-      });
-      await Store.save('Settings', { id: 'trials_on_sheet', key: 'trials_on_sheet', value: '1' });
-    } catch (err) {
-      if (sessionStorage.getItem('ace_wipe_note') || !window.UI) return;
-      sessionStorage.setItem('ace_wipe_note', '1');
-      UI.toast('Trial bills are off this till. Update the sheet script so they leave the Google Sheet too.', 'warning');
-    }
+  function prepareSync() {
+    const buried = !!localStorage.getItem('ace_trial_ids');
+    localStorage.removeItem('ace_trial_ids');
+    return buried || localStorage.getItem('ace_resynced_v34') !== '1';
   }
+
+  function markResynced() {
+    localStorage.setItem('ace_resynced_v34', '1');
+  }
+
+  async function clearTrialBills() {}
 
   async function ensureSetup() {
     if (Store.settings().menu_version !== MENU_VERSION) {
@@ -1095,7 +1077,7 @@ const Cafe = (() => {
     SESSIONS, sessionOf, currentSession, sessionReport, printSession, repriceOpen,
     categories, menuItems, itemsFor, paymentsFor, paidSum, priceOf, due,
     current, resume, addItem, setQty, setNote, updateBill, discard, isCovered, closeCoveredBills, dietMark,
-    takePayment, voidPayment, voidBill, dayBills, dayFigures, clearTrialBills, ensureSetup,
+    takePayment, voidPayment, voidBill, dayBills, dayFigures, prepareSync, markResynced, clearTrialBills, ensureSetup,
     qtyLabel, receiptPrefs, printerApp, forgetPrinter, printBill
   };
 })();

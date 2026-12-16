@@ -340,28 +340,50 @@ function paidForOrder_(ctx, orderId) {
 
 // ───────────────────────────── HTTP entry points ─────────────────────────────
 
-/** Marks every trial bill, its lines, its payments and day-close snapshots removed. */
-function wipeTrials_(user) {
-  const now = nowIso_();
+/** Kept so an older till does not error. It no longer removes bills. */
+function wipeTrials_() {
+  return { ok: true, serverTime: nowIso_() };
+}
+
+/**
+ * Puts bills, lines, payments and day closes back after the trial cleanup
+ * marked them removed. Run from the Ace Café menu. Safe to run again.
+ */
+function restoreRemovedSales() {
   const tables = ['Bills', 'BillItems', 'BillPayments', 'DayCloses'];
-  tables.forEach(function (table) {
-    const t = readTable_(table, true);
-    t.rows.forEach(function (row, idx) {
-      if (row.is_deleted) return;
-      row.is_deleted = true;
-      row.updated_at = now;
-      row.updated_by = user;
-      t.updatedIdx[idx] = true;
-      t.dirty = true;
-    });
-    if (t.dirty) writeTable_(t);
-  });
-  SpreadsheetApp.flush();
+  const ss = activeSpreadsheetOrThrow_();
+  const now = nowIso_();
   const mods = {};
-  tables.forEach(function (name) { mods['mod_' + name] = now; });
-  PropertiesService.getScriptProperties().setProperties(mods);
-  Object.assign(props_(), mods);
-  return { ok: true, serverTime: now };
+  let restored = 0;
+  tables.forEach(function (name) {
+    const sh = ss.getSheetByName(name);
+    if (!sh) return;
+    const range = sh.getDataRange();
+    const values = range.getValues();
+    if (values.length < 2) return;
+    const headers = values[0].map(function (h) { return String(h || '').trim(); });
+    const delCol = headers.indexOf('is_deleted');
+    const updCol = headers.indexOf('updated_at');
+    if (delCol < 0) return;
+    let changed = false;
+    for (let r = 1; r < values.length; r++) {
+      const flag = values[r][delCol];
+      if (flag !== true && flag !== 'TRUE' && flag !== 'true') continue;
+      values[r][delCol] = false;
+      if (updCol >= 0) values[r][updCol] = now;
+      changed = true;
+      restored++;
+    }
+    if (changed) {
+      range.setValues(values);
+      mods['mod_' + name] = now;
+    }
+  });
+  if (Object.keys(mods).length) PropertiesService.getScriptProperties().setProperties(mods);
+  SpreadsheetApp.flush();
+  notify_(restored
+    ? 'Restored ' + restored + ' rows. Reload Ace Café on each device.'
+    : 'No removed rows were found. The bills are already active in the Sheet.');
 }
 
 function doGet() {
@@ -876,6 +898,7 @@ function onOpen() {
     .createMenu('Ace Café')
     .addItem('Run setup (safe to re-run)', 'setup')
     .addItem('Repair missing columns', 'repairColumns')
+    .addItem('Restore removed bills', 'restoreRemovedSales')
     .addItem('Set app password', 'promptSetPassword')
     .addItem('Log out all devices', 'logoutAllDevices')
     .addSeparator()

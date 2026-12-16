@@ -47,6 +47,7 @@ const App = (() => {
     localStorage.setItem('ace_local', '1');
     showApp();
     UI.showSkeleton();
+    Cafe.prepareSync();
     await Store.load();
     await Cafe.clearTrialBills();
     await openTill();
@@ -69,8 +70,10 @@ const App = (() => {
       btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Loading your data…';
       showApp();
       UI.showSkeleton();
+      Cafe.prepareSync();
       await Store.load();
       await Sync.initial(data);
+      Cafe.markResynced();
       await Cafe.clearTrialBills();
       await openTill();
       Sync.start();
@@ -146,12 +149,14 @@ const App = (() => {
       return;
     }
     showApp();
+    const full = Cafe.prepareSync();
     await Store.load();
     const local = localStorage.getItem('ace_local') === '1';
     const empty = Store.TABLES.every(t => !Store.list(t).length);
-    if (!local && empty) {
+    if (!local && (empty || full)) {
       UI.showSkeleton();
       await Sync.initial();
+      Cafe.markResynced();
     }
     await Cafe.clearTrialBills();
     await Cafe.closeCoveredBills();
